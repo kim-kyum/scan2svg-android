@@ -1,0 +1,278 @@
+package io.github.kimkyum.scan2svg
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import android.text.Editable
+import android.text.TextWatcher
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import java.io.File
+
+/**
+ * 저장: 기기의 '문서/Scan2SVG' 폴더(내 파일 → 내장 저장공간 → Documents → Scan2SVG)에 정해진 이름으로 넣는다.
+ *   이름_3쪽_원본.jpg · 이름_3쪽_스캔.jpg · 이름_3쪽_재구성.svg · 이름_3쪽_재구성.png · 이름_3쪽.pdf · (모든 쪽) 이름.pdf
+ * 같은 이름이 이미 있으면 한 번 묻는다(덮어쓰기 / 둘 다 두기 / 취소).
+ */
+object Saver {
+    const val FOLDER = "Scan2SVG"
+    const val WHERE = "내 파일 › Documents › Scan2SVG"
+
+    class Item(val src: File, val name: String, val mime: String)
+
+    val KINDS = listOf(
+        Triple("ori", R.drawable.ic_photo_camera, "원본"),
+        Triple("scn", R.drawable.ic_document_scanner, "스캔"),
+        Triple("rec_svg", R.drawable.ic_format_shapes, "재구성 SVG"),
+        Triple("rec_png", R.drawable.ic_image, "재구성 PNG"),
+        Triple("pdf", R.drawable.ic_picture_as_pdf, "PDF"),
+    )
+
+    /** 저장 창: 이름·종류·범위를 고르고 저장하거나 공유한다. */
+    fun dialog(a: Activity, doc: Doc, current: Int, beforeWork: () -> Unit = {}) {
+        val ctx: Context = a
+        val box = Ui.col(ctx).apply { setPadding(Ui.dpi(ctx, 20), Ui.dpi(ctx, 8), Ui.dpi(ctx, 20), 0) }
+        val name = EditText(ctx).apply {
+            setText(Settings.saveName(ctx).ifEmpty { Store.fileName(doc.title).replace(" ", "_") })
+            hint = "파일 이름"
+            isSingleLine = true
+        }
+        box.addView(Ui.text(ctx, "이름", 13f, Ui.DIM))
+        box.addView(name)
+        val kinds = Settings.saveKinds(ctx).toMutableSet()
+        val tiles = Ui.row(ctx)
+        val preview = Ui.text(ctx, "", 12f, Ui.DIM).apply { setPadding(0, Ui.dpi(ctx, 6), 0, 0) }
+        var all = false
+        fun names(): List<String> {
+            val base = clean(name.text.toString())
+            val pages = if (all) doc.pages.indices.toList() else listOf(current)
+            return plan(doc, pages, kinds, base).map { it.second }
+        }
+        fun refresh() {
+            val n = names()
+            preview.text = if (n.isEmpty()) "저장할 것을 골라 주세요" else
+                n.take(4).joinToString("\n") + if (n.size > 4) "\n… 모두 ${n.size}개" else ""
+        }
+        for ((k, res, label) in KINDS) {
+            val t = Ui.tile(ctx, res, label, k in kinds) {}
+            t.setOnClickListener {
+                if (k in kinds) kinds.remove(k) else kinds.add(k)
+                Ui.setTileOn(t, k in kinds); refresh()
+            }
+            tiles.addView(t, LinearLayout.LayoutParams(Ui.dpi(ctx, 78), Ui.dpi(ctx, 74)).apply { marginEnd = Ui.dpi(ctx, 6) })
+        }
+        box.addView(Ui.text(ctx, "무엇을", 13f, Ui.DIM).apply { setPadding(0, Ui.dpi(ctx, 10), 0, Ui.dpi(ctx, 4)) })
+        box.addView(HorizontalScrollView(ctx).apply { addView(tiles); isHorizontalScrollBarEnabled = false })
+        val scope = Ui.row(ctx).apply { setPadding(0, Ui.dpi(ctx, 10), 0, 0) }
+        lateinit var c1: android.widget.Button
+        lateinit var c2: android.widget.Button
+        c1 = Ui.chip(ctx, "이 쪽(${current + 1}쪽)", true) { all = false; Ui.setActive(c1, true); Ui.setActive(c2, false); refresh() }
+        c2 = Ui.chip(ctx, "모든 쪽(${doc.pages.size})", false) { all = true; Ui.setActive(c1, false); Ui.setActive(c2, true); refresh() }
+        scope.addView(c1, Ui.lp().apply { marginEnd = Ui.dpi(ctx, 6) }); scope.addView(c2)
+        box.addView(scope)
+        box.addView(preview)
+        box.addView(Ui.text(ctx, "저장 위치: $WHERE", 12f, Ui.DIM).apply { setPadding(0, Ui.dpi(ctx, 8), 0, 0) })
+        name.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a1: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a1: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) = refresh()
+        })
+        refresh()
+        AlertDialog.Builder(ctx).setTitle("저장하기").setView(android.widget.ScrollView(ctx).apply { addView(box) })
+            .setPositiveButton("저장") { _, _ -> go(a, doc, current, all, kinds, clean(name.text.toString()), share = false, beforeWork) }
+            .setNeutralButton("공유") { _, _ -> go(a, doc, current, all, kinds, clean(name.text.toString()), share = true, beforeWork) }
+            .setNegativeButton("취소", null).show()
+    }
+
+    private fun clean(s: String) = Store.fileName(s.trim()).replace(" ", "_").ifEmpty { "scan" }
+
+    /** (종류, 파일 이름, 쪽 번호) 목록 */
+    private fun plan(doc: Doc, pages: List<Int>, kinds: Set<String>, base: String): List<Triple<String, String, Int>> {
+        val out = mutableListOf<Triple<String, String, Int>>()
+        val w = if (doc.pages.size >= 10) 2 else 1
+        fun num(i: Int) = (i + 1).toString().padStart(w, '0') + "쪽"
+        for (i in pages) {
+            val p = doc.pages.getOrNull(i) ?: continue
+            if ("ori" in kinds) out += Triple("ori", "${base}_${num(i)}_원본.jpg", i)
+            if (!p.done) continue
+            if ("scn" in kinds) out += Triple("scn", "${base}_${num(i)}_스캔.jpg", i)
+            if ("rec_svg" in kinds) out += Triple("rec_svg", "${base}_${num(i)}_재구성.svg", i)
+            if ("rec_png" in kinds) out += Triple("rec_png", "${base}_${num(i)}_재구성.png", i)
+        }
+        if ("pdf" in kinds) {
+            val done = pages.filter { doc.pages.getOrNull(it)?.done == true }
+            if (done.size == 1 && pages.size == 1) out += Triple("pdf", "${base}_${num(done[0])}.pdf", done[0])
+            else if (done.isNotEmpty()) out += Triple("pdf", "$base.pdf", -1)
+        }
+        return out
+    }
+
+    private fun go(a: Activity, doc: Doc, current: Int, all: Boolean, kinds: Set<String>, base: String, share: Boolean,
+                   beforeWork: () -> Unit) {
+        Settings.setSaveName(a, base)
+        Settings.setSaveKinds(a, kinds)
+        val pages = if (all) doc.pages.indices.toList() else listOf(current)
+        val plan = plan(doc, pages, kinds, base)
+        if (plan.isEmpty()) { Ui.toast(a, "저장할 것이 없습니다(변환이 끝난 쪽만 재구성·스캔·PDF를 저장할 수 있습니다)"); return }
+        if (Build.VERSION.SDK_INT < 29 && !share &&
+            a.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            a.requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 77)
+            Ui.toast(a, "저장 권한을 허용한 뒤 다시 눌러 주세요"); return
+        }
+        beforeWork()
+        val dlg = AlertDialog.Builder(a).setMessage("파일 만드는 중…").setCancelable(false).show()
+        Engine.background({ build(a, doc, plan) }) { r ->
+            dlg.dismiss()
+            val (items, err) = r
+            if (items.isEmpty()) {
+                AlertDialog.Builder(a).setTitle("만들지 못했습니다").setMessage(err).setPositiveButton("닫기", null).show()
+                return@background
+            }
+            if (share) shareAll(a, items) else saveAll(a, items)
+            if (err.isNotEmpty()) Ui.toast(a, err)
+        }
+    }
+
+    /** 실제 파일들을 앱 폴더(out/export)에 만든다. 백그라운드에서. */
+    private fun build(a: Activity, doc: Doc, plan: List<Triple<String, String, Int>>): Pair<List<Item>, String> {
+        val dir = File(Pipeline.outDir(a), "export").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        val items = mutableListOf<Item>()
+        val errs = mutableListOf<String>()
+        for ((kind, name, i) in plan) {
+            try {
+                val out = File(dir, name)
+                when (kind) {
+                    "ori" -> { doc.pages[i].src(doc).copyTo(out, true); items += Item(out, name, "image/jpeg") }
+                    "scn" -> { doc.pages[i].scan(doc).copyTo(out, true); items += Item(out, name, "image/jpeg") }
+                    "rec_svg" -> { doc.pages[i].svg(doc).copyTo(out, true); items += Item(out, name, "image/svg+xml") }
+                    "rec_png" -> {
+                        val p = doc.pages[i]
+                        val tmp = File(dir, ".png_$i.pdf")
+                        val r = Pipeline.exportPdf(a, doc, listOf(p), tmp, forceVector = true)
+                        if (!r.optBoolean("ok")) throw RuntimeException(r.optString("error"))
+                        renderPng(tmp, out, if (p.widthPx > 0) p.widthPx.coerceIn(1200, 3000) else 2000)
+                        tmp.delete()
+                        items += Item(out, name, "image/png")
+                    }
+                    "pdf" -> {
+                        val ps = if (i >= 0) listOf(doc.pages[i]) else doc.pages.filter { it.done }
+                        val r = Pipeline.exportPdf(a, doc, ps, out)
+                        if (!r.optBoolean("ok")) throw RuntimeException(r.optString("error"))
+                        items += Item(out, name, "application/pdf")
+                    }
+                }
+            } catch (e: Throwable) {
+                errs += "$name: ${e.message ?: e}"
+            }
+        }
+        return items to errs.joinToString("\n")
+    }
+
+    private fun renderPng(pdf: File, out: File, width: Int) {
+        ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { r ->
+                r.openPage(0).use { pg ->
+                    val h = (width.toFloat() * pg.height / pg.width).toInt()
+                    val b = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888)
+                    b.eraseColor(Color.WHITE)
+                    pg.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                    out.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    b.recycle()
+                }
+            }
+        }
+    }
+
+    private fun shareAll(a: Activity, items: List<Item>) {
+        val uris = ArrayList(items.map { Ui.uriFor(a, it.src) })
+        val mime = items.map { it.mime }.distinct().singleOrNull() ?: "*/*"
+        val i = if (uris.size == 1) Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uris[0])
+        else Intent(Intent.ACTION_SEND_MULTIPLE).setType(mime).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        a.startActivity(Intent.createChooser(i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "보내기"))
+    }
+
+    // ───────────── 앱 폴더에 쓰기 ─────────────
+
+    private fun saveAll(a: Activity, items: List<Item>) {
+        val dup = items.filter { exists(a, it.name) }
+        if (dup.isEmpty()) { write(a, items, overwrite = false); return }
+        AlertDialog.Builder(a).setTitle("같은 이름의 파일이 있습니다")
+            .setMessage(dup.take(5).joinToString("\n") { it.name } + (if (dup.size > 5) "\n… 모두 ${dup.size}개" else "") +
+                "\n\n덮어쓸까요, 아니면 새 이름(… (2))으로 둘 다 둘까요?")
+            .setPositiveButton("덮어쓰기") { _, _ -> write(a, items, overwrite = true) }
+            .setNeutralButton("둘 다 두기") { _, _ -> write(a, items, overwrite = false) }
+            .setNegativeButton("취소", null).show()
+    }
+
+    private fun write(a: Activity, items: List<Item>, overwrite: Boolean) {
+        var ok = 0
+        val errs = mutableListOf<String>()
+        for (it in items) {
+            try {
+                val name = if (overwrite || !exists(a, it.name)) it.name else freeName(a, it.name)
+                if (Build.VERSION.SDK_INT >= 29) writeQ(a, it, name, overwrite) else writeLegacy(it, name)
+                ok++
+            } catch (e: Exception) {
+                errs += "${it.name}: ${e.message}"
+            }
+        }
+        val msg = "${ok}개를 저장했습니다 — $WHERE" + if (errs.isNotEmpty()) "\n실패: " + errs.joinToString("; ") else ""
+        Ui.toast(a, msg)
+    }
+
+    private fun legacyDir() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), FOLDER)
+
+    private fun findQ(ctx: Context, name: String): Uri? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        val col = MediaStore.Files.getContentUri("external")
+        ctx.contentResolver.query(col, arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?",
+            arrayOf("${Environment.DIRECTORY_DOCUMENTS}/$FOLDER/", name), null)?.use { c ->
+            if (c.moveToFirst()) return android.content.ContentUris.withAppendedId(col, c.getLong(0))
+        }
+        return null
+    }
+
+    private fun exists(ctx: Context, name: String): Boolean =
+        if (Build.VERSION.SDK_INT >= 29) findQ(ctx, name) != null else File(legacyDir(), name).exists()
+
+    private fun freeName(ctx: Context, name: String): String {
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        for (k in 2..999) {
+            val n = "$stem ($k)$ext"
+            if (!exists(ctx, n)) return n
+        }
+        return "${stem}_${System.currentTimeMillis()}$ext"
+    }
+
+    private fun writeQ(ctx: Context, it: Item, name: String, overwrite: Boolean) {
+        val cr = ctx.contentResolver
+        val old = if (overwrite) findQ(ctx, name) else null
+        val uri = old ?: cr.insert(MediaStore.Files.getContentUri("external"), ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, it.mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOCUMENTS}/$FOLDER/")
+        }) ?: throw RuntimeException("저장 자리를 만들지 못함")
+        cr.openOutputStream(uri, "wt")!!.use { o -> it.src.inputStream().use { i -> i.copyTo(o) } }
+    }
+
+    private fun writeLegacy(it: Item, name: String) {
+        val d = legacyDir().apply { mkdirs() }
+        it.src.copyTo(File(d, name), overwrite = true)
+    }
+}

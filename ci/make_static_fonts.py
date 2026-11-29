@@ -30,16 +30,46 @@ KEEP = [(0x20, 0x7E), (0xA0, 0x24F), (0x2B0, 0x2FF), (0x300, 0x36F), (0x370, 0x3
 
 
 def fetch(path, src):
+    """path: google/fonts 안의 경로, 'gh:소유자/저장소/가지/경로'(다른 GitHub 저장소), 'sys:/절대경로'(빌드 기계의 글꼴)"""
+    if path.startswith("sys:"):
+        with open(path[4:], "rb") as f:
+            return f.read()
+    if path.startswith("gh:"):
+        own, repo, br, rest = path[3:].split("/", 3)
+        loc = os.environ.get("FONT_GH_SRC")  # 로컬에 받아 둔 저장소들(폴더 이름 = 저장소 이름)
+        if loc and os.path.exists(os.path.join(loc, repo, rest)):
+            with open(os.path.join(loc, repo, rest), "rb") as f:
+                return f.read()
+        return _get(f"https://raw.githubusercontent.com/{own}/{repo}/{br}/" + urllib.parse.quote(rest))
     if src:
         with open(os.path.join(src, path), "rb") as f:
             return f.read()
-    url = BASE + urllib.parse.quote(path)
+    return _get(BASE + urllib.parse.quote(path))
+
+
+def _get(url):
     for _ in range(3):
         try:
             return urllib.request.urlopen(url, timeout=120).read()
         except Exception as e:
             err = e
     raise err
+
+
+def _lic_key(path):
+    if path.startswith("gh:"):
+        return "gh:" + "/".join(path[3:].split("/")[:3])
+    if path.startswith("sys:"):
+        return "sys:" + os.path.dirname(path[4:])
+    return os.path.dirname(path)
+
+
+LICENSE_FILES = {
+    "gh:orioncactus/pretendard/main": ["gh:orioncactus/pretendard/main/LICENSE"],
+    "gh:sun-typeface/SUIT/main": ["gh:sun-typeface/SUIT/main/LICENSE", "gh:sun-typeface/SUIT/main/OFL.txt"],
+    "gh:spoqa/spoqa-han-sans/main": ["gh:spoqa/spoqa-han-sans/main/LICENSE"],
+    "sys:/usr/share/fonts/truetype/dejavu": ["sys:/usr/share/doc/fonts-dejavu-core/copyright"],
+}
 
 
 def _ks(u):
@@ -111,7 +141,7 @@ def main(listing, out_dir, src=None):
         ks = "ks" in opts.split()
         try:
             data = fetch(path, src)
-            licenses.add(os.path.dirname(path))
+            licenses.add(_lic_key(path))
             base = os.path.basename(path).replace("[", "_").replace("]", "").replace(",", "_")
             if family == "=":
                 outs = [(base, data)]
@@ -149,13 +179,17 @@ def main(listing, out_dir, src=None):
             print(f"FAIL {path}: {type(e).__name__}: {e}", flush=True)
     # 라이선스 문서
     with open(os.path.join(out_dir, "LICENSES.txt"), "w", encoding="utf-8") as f:
-        f.write("이 폴더의 글꼴은 Google Fonts 저장소(github.com/google/fonts)에서 가져와 글자 수를 줄이고 굵기별로 나눈 것입니다.\n"
-                "모두 SIL Open Font License 1.1을 따릅니다.\n\n")
+        f.write("이 폴더의 글꼴은 Google Fonts 저장소(github.com/google/fonts)와 각 글꼴의 공식 GitHub 저장소에서 가져와\n"
+                "글자 수를 줄이고 굵기별로 나눈 것입니다. 각 글꼴의 라이선스(대부분 SIL Open Font License 1.1)를 아래에 싣습니다.\n\n")
         for d in sorted(licenses):
-            try:
-                f.write(f"===== {d} =====\n" + fetch(d + "/OFL.txt", src).decode("utf-8", "replace") + "\n\n")
-            except Exception:
-                f.write(f"===== {d} ===== (OFL.txt를 받지 못함: https://github.com/google/fonts/tree/main/{d})\n\n")
+            txt = None
+            for cand in LICENSE_FILES.get(d, [d + "/OFL.txt", d + "/LICENSE.txt", d + "/UFL.txt"]):
+                try:
+                    txt = fetch(cand, src).decode("utf-8", "replace")
+                    break
+                except Exception:
+                    pass
+            f.write(f"===== {d} =====\n" + (txt or "(라이선스 문서를 받지 못함)") + "\n\n")
     print(f"합계 {total / 1e6:.1f} MB")
 
 

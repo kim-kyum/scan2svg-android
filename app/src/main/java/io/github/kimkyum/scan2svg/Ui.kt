@@ -11,7 +11,11 @@ import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.content.res.ColorStateList
 import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.PopupWindow
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -75,6 +79,115 @@ object Ui {
             it.background = round(if (on) ACCENT else SURFACE2, dp(ctx, 18f))
             it.setTextColor(if (on) ON_ACCENT else ON)
         }
+        (b as? ImageButton)?.let {
+            it.background = round(if (on) ACCENT else Color.TRANSPARENT, dp(ctx, 12f))
+            it.imageTintList = ColorStateList.valueOf(if (on) ON_ACCENT else ON)
+        }
+    }
+
+    /** 아이콘 단추. 길게 누르면(또는 펜을 올리면) 이름이 뜬다. */
+    fun icon(ctx: Context, res: Int, desc: String, size: Int = 44, onClick: (View) -> Unit): ImageButton = ImageButton(ctx).apply {
+        setImageResource(res)
+        imageTintList = ColorStateList.valueOf(ON)
+        background = round(Color.TRANSPARENT, dp(ctx, 12f))
+        scaleType = ImageView.ScaleType.CENTER
+        contentDescription = desc
+        if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = desc
+        val p = dpi(ctx, 8)
+        setPadding(p, p, p, p)
+        layoutParams = LinearLayout.LayoutParams(dpi(ctx, size), dpi(ctx, size))
+        setOnClickListener(onClick)
+    }
+
+    /** 아이콘 + 짧은 이름(내보내기 고르기 등에 쓰는 큰 칸). 켜고 끌 수 있다. */
+    fun tile(ctx: Context, res: Int, label: String, on: Boolean = false, onClick: (View) -> Unit): LinearLayout = col(ctx).apply {
+        gravity = Gravity.CENTER
+        val p = dpi(ctx, 8)
+        setPadding(p, p, p, p)
+        addView(ImageView(ctx).apply {
+            setImageResource(res)
+            layoutParams = LinearLayout.LayoutParams(dpi(ctx, 28), dpi(ctx, 28))
+        })
+        addView(text(ctx, label, 12f).apply { gravity = Gravity.CENTER; setPadding(0, dpi(ctx, 4), 0, 0) })
+        setOnClickListener(onClick)
+        setTileOn(this, on)
+    }
+
+    fun setTileOn(t: LinearLayout, on: Boolean) {
+        val ctx = t.context
+        t.isSelected = on
+        t.background = round(if (on) ACCENT else SURFACE2, dp(ctx, 14f))
+        (t.getChildAt(0) as? ImageView)?.imageTintList = ColorStateList.valueOf(if (on) ON_ACCENT else ON)
+        (t.getChildAt(1) as? TextView)?.setTextColor(if (on) ON_ACCENT else ON)
+    }
+
+    /** 단추 아래에 작은 창(색 고르기·굵기 고르기 등)을 띄운다. */
+    fun popup(anchor: View, content: View): PopupWindow {
+        val ctx = anchor.context
+        val box = LinearLayout(ctx).apply {
+            background = round(SURFACE2, dp(ctx, 16f), 0x33FFFFFF, dpi(ctx, 1))
+            val p = dpi(ctx, 10)
+            setPadding(p, p, p, p)
+            addView(content)
+        }
+        return PopupWindow(box, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
+            elevation = dp(ctx, 8f)
+            isOutsideTouchable = true
+            showAsDropDown(anchor, 0, dpi(ctx, 4))
+        }
+    }
+
+    /** 색 동그라미 */
+    fun swatch(ctx: Context, color: Int, selected: Boolean, onClick: (View) -> Unit): View = View(ctx).apply {
+        val d = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+            setStroke(dpi(ctx, if (selected) 3 else 1), if (selected) ACCENT else 0x55FFFFFF)
+        }
+        background = d
+        contentDescription = String.format("#%06X", color and 0xFFFFFF)
+        layoutParams = LinearLayout.LayoutParams(dpi(ctx, 36), dpi(ctx, 36)).apply { setMargins(dpi(ctx, 4), dpi(ctx, 4), dpi(ctx, 4), dpi(ctx, 4)) }
+        setOnClickListener(onClick)
+    }
+
+    /** 굵기 점(실제 굵기를 그림으로 보여 준다) */
+    fun widthDot(ctx: Context, px: Float, color: Int, selected: Boolean, onClick: (View) -> Unit): View = LinearLayout(ctx).apply {
+        gravity = Gravity.CENTER
+        background = round(if (selected) ACCENT else Color.TRANSPARENT, dp(ctx, 12f))
+        layoutParams = LinearLayout.LayoutParams(dpi(ctx, 44), dpi(ctx, 44)).apply { setMargins(dpi(ctx, 2), 0, dpi(ctx, 2), 0) }
+        val d = (dp(ctx, 4f) + px * dp(ctx, 1.6f)).toInt().coerceAtMost(dpi(ctx, 34))
+        addView(View(ctx).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (selected) ON_ACCENT else color) }
+            layoutParams = LinearLayout.LayoutParams(d, d)
+        })
+        setOnClickListener(onClick)
+    }
+
+    /** 아이콘 칸들을 바둑판으로 늘어놓은 창(메뉴 대신) */
+    fun sheet(a: Activity, title: String, entries: List<Triple<Int, String, () -> Unit>>) {
+        val grid = android.widget.GridLayout(a).apply {
+            columnCount = 4
+            val p = dpi(a, 12)
+            setPadding(p, dpi(a, 4), p, p)
+        }
+        var dlg: AlertDialog? = null
+        for ((res, label, act) in entries) {
+            val t = tile(a, res, label) { dlg?.dismiss(); act() }
+            grid.addView(t, android.widget.GridLayout.LayoutParams().apply {
+                width = dpi(a, 80); height = dpi(a, 80)
+                setMargins(dpi(a, 4), dpi(a, 4), dpi(a, 4), dpi(a, 4))
+            })
+        }
+        dlg = AlertDialog.Builder(a, android.R.style.Theme_Material_Dialog).setTitle(title)
+            .setView(android.widget.ScrollView(a).apply { addView(grid) }).show()
+    }
+
+    /** 칩(작은 켜고 끄는 단추) */
+    fun chip(ctx: Context, label: String, on: Boolean, onClick: (View) -> Unit): Button = button(ctx, label, 1, onClick).apply {
+        val ph = dpi(ctx, 12); val pv = dpi(ctx, 6)
+        setPadding(ph, pv, ph, pv)
+        textSize = 13f
+        setActive(this, on)
     }
 
     fun row(ctx: Context, gravity: Int = Gravity.CENTER_VERTICAL) = LinearLayout(ctx).apply {

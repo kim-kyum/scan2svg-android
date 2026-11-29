@@ -39,21 +39,23 @@ class LibraryActivity : Activity(), Engine.Listener {
             val p = Ui.dpi(this@LibraryActivity, 16)
             setPadding(p, p, p, 0)
         }
-        root.addView(Ui.text(this, "문서함", 26f, bold = true))
-        root.addView(Ui.text(this, "찍은 문서를 글자·도형·그림으로 다시 그려 앱 안에 보관합니다. 쪽마다 확대해 확인하고, 바로 필기하고, 묶어서 PDF로 내보낼 수 있습니다.",
-            14f, Ui.DIM).apply { setPadding(0, Ui.dpi(context, 6), 0, Ui.dpi(context, 12)) })
+        val head = Ui.row(this)
+        head.addView(Ui.text(this, "문서함", 26f, bold = true), Ui.lp(0, -2, 1f))
+        head.addView(Ui.icon(this, R.drawable.ic_font_download, "글꼴 추가(.ttf .otf)") { pickFonts() })
+        head.addView(Ui.icon(this, R.drawable.ic_settings, "설정") { SettingsDialog.show(this) })
+        root.addView(head)
 
-        val actions = Ui.row(this)
-        actions.addView(Ui.button(this, "사진 찍기", 0) { newDoc(DocActivity.START_CAMERA) }, Ui.lp(0, -2, 1f, Ui.dpi(this, 4)))
-        actions.addView(Ui.button(this, "사진 가져오기", 1) { newDoc(DocActivity.START_IMPORT) }, Ui.lp(0, -2, 1f, Ui.dpi(this, 4)))
-        actions.addView(Ui.button(this, "예시로 해보기", 2) { newDoc(DocActivity.START_SAMPLE) }, Ui.lp(0, -2, 1f, Ui.dpi(this, 4)))
+        // 큰 아이콘 단추: 찍기 · 가져오기 · 예시
+        val actions = Ui.row(this).apply { setPadding(0, Ui.dpi(context, 10), 0, Ui.dpi(context, 6)) }
+        for ((res, label, start) in listOf(Triple(R.drawable.ic_photo_camera, "찍기", DocActivity.START_CAMERA),
+                Triple(R.drawable.ic_photo_library, "가져오기", DocActivity.START_IMPORT),
+                Triple(R.drawable.ic_science, "예시", DocActivity.START_SAMPLE))) {
+            val t = Ui.tile(this, res, label, start == DocActivity.START_CAMERA) { newDoc(start) }
+            actions.addView(t, LinearLayout.LayoutParams(0, Ui.dpi(this, 84), 1f).apply { setMargins(Ui.dpi(this@LibraryActivity, 4), 0, Ui.dpi(this@LibraryActivity, 4), 0) })
+        }
         root.addView(actions)
-
-        val fonts = Ui.row(this).apply { setPadding(0, Ui.dpi(context, 4), 0, Ui.dpi(context, 8)) }
-        fonts.addView(Ui.button(this, "글꼴 추가", 2) { pickFonts() })
-        fontInfo = Ui.text(this, "", 13f, Ui.DIM).apply { setPadding(Ui.dpi(context, 10), 0, 0, 0) }
-        fonts.addView(fontInfo, Ui.lp(0, -2, 1f))
-        root.addView(fonts)
+        fontInfo = Ui.text(this, "", 12f, Ui.DIM).apply { setPadding(Ui.dpi(context, 4), 0, 0, Ui.dpi(context, 8)) }
+        root.addView(fontInfo)
 
         list = ListView(this).apply {
             divider = null
@@ -101,7 +103,8 @@ class LibraryActivity : Activity(), Engine.Listener {
         adapter.notifyDataSetChanged()
         empty.visibility = if (adapter.docs.isEmpty()) View.VISIBLE else View.GONE
         val n = Pipeline.userFontDir(this).listFiles()?.count { it.isFile } ?: 0
-        fontInfo.text = "기기 글꼴, 앱에 든 무료 글꼴, 추가한 글꼴 ${n}개 중에서 가장 닮은 글꼴을 고릅니다"
+        fontInfo.text = if (n > 0) "추가한 글꼴 ${n}개" else ""
+        fontInfo.visibility = if (n > 0) View.VISIBLE else View.GONE
     }
 
     private fun newDoc(start: String) {
@@ -130,16 +133,16 @@ class LibraryActivity : Activity(), Engine.Listener {
     }
 
     private fun docMenu(d: Doc) {
-        Ui.choose(this, d.title, listOf("열기", "제목 바꾸기", "삭제")) { k ->
-            when (k) {
-                0 -> openDoc(d.id)
-                1 -> rename(d)
-                2 -> AlertDialog.Builder(this).setTitle("'${d.title}'을 지울까요?")
+        Ui.sheet(this, d.title, listOf(
+            Triple(R.drawable.ic_open_in_new, "열기") { openDoc(d.id) },
+            Triple(R.drawable.ic_title, "제목 바꾸기") { rename(d) },
+            Triple(R.drawable.ic_delete, "삭제") {
+                AlertDialog.Builder(this).setTitle("'${d.title}'을 지울까요?")
                     .setMessage("쪽 ${d.pages.size}개와 필기가 모두 지워집니다.")
                     .setPositiveButton("삭제") { _, _ -> Store.delete(this, d); refresh() }
                     .setNegativeButton("취소", null).show()
-            }
-        }
+            },
+        ))
     }
 
     private fun rename(d: Doc) {
@@ -201,6 +204,10 @@ class LibraryActivity : Activity(), Engine.Listener {
                     setPadding(Ui.dpi(ctx, 14), 0, 0, 0)
                     addView(Ui.text(ctx, "", 17f, bold = true))
                     addView(Ui.text(ctx, "", 13f, Ui.DIM))
+                    addView(android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                        max = 1000
+                        progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+                    }, LinearLayout.LayoutParams(-1, Ui.dpi(ctx, 6)).apply { topMargin = Ui.dpi(ctx, 6) })
                 }, Ui.lp(0, -2, 1f))
             }
             val d = docs[p]
@@ -208,6 +215,14 @@ class LibraryActivity : Activity(), Engine.Listener {
             val texts = row.getChildAt(1) as LinearLayout
             (texts.getChildAt(0) as TextView).text = d.title
             val busy = d.pages.count { it.status == Page.STATUS_QUEUED || it.status == Page.STATUS_RUNNING }
+            // 문서 전체 진행도: 끝난 쪽 + 변환 중인 쪽의 진행도
+            val bar = texts.getChildAt(2) as android.widget.ProgressBar
+            if (busy > 0 && d.pages.isNotEmpty()) {
+                val doneN = d.pages.count { it.status == Page.STATUS_DONE || it.status == Page.STATUS_FAILED }
+                val run = d.pages.sumOf { (Engine.progress(d.id, it.id)?.first ?: 0f).toDouble() }
+                bar.visibility = View.VISIBLE
+                bar.progress = ((doneN + run) / d.pages.size * 1000).toInt()
+            } else bar.visibility = View.GONE
             val failed = d.pages.count { it.status == Page.STATUS_FAILED }
             val date = SimpleDateFormat("yyyy.M.d HH:mm", Locale.KOREA).format(Date(d.created))
             (texts.getChildAt(1) as TextView).text = buildString {

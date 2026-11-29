@@ -47,7 +47,26 @@ class _DeviceMath:
         return self.reader.read(crop)
 
 
-def run(image_path, out_dir, font_dirs, cache_dir, bridge, model_dir=""):
+def _options(opts):
+    """앱 설정(JSON 문자열): {"fallback_font": true, "context_check": true}"""
+    try:
+        o = json.loads(str(opts)) if opts else {}
+    except Exception:
+        o = {}
+    S.FALLBACK_FONT = bool(o.get("fallback_font", True))
+    S.CONTEXT_CHECK = bool(o.get("context_check", True))
+
+
+def _progress(bridge):
+    def p(frac, label=""):
+        try:
+            bridge.progress(float(frac), str(label))
+        except Exception:
+            pass
+    return p
+
+
+def run(image_path, out_dir, font_dirs, cache_dir, bridge, model_dir="", opts=""):
     """사진 한 장을 변환한다. 결과 파일은 out_dir에: result.svg, result_preview.png, result_compare.jpg, result_report.json
     돌려주는 값은 JSON 문자열: {"ok": true, "stats": {...}} 또는 {"ok": false, "error": "...", "trace": "..."}"""
     try:
@@ -55,6 +74,8 @@ def run(image_path, out_dir, font_dirs, cache_dir, bridge, model_dir=""):
         os.makedirs(out_dir, exist_ok=True)
         os.makedirs(cache_dir, exist_ok=True)
         S.LOG_SINK = lambda s: bridge.log(str(s))
+        S.PROGRESS = _progress(bridge)
+        _options(opts)
         S.CACHE_DIR = cache_dir
         ocr = _DeviceOcr(bridge, cache_dir)
         S.OCR_BACKEND = ocr
@@ -77,11 +98,11 @@ def _faces(font_dirs, cache_dir):
     return S.load_fonts([str(d) for d in font_dirs] + S.default_font_dirs())  # 변환 때와 같은 글꼴 색인 캐시
 
 
-def run_page(image_path, page_dir, font_dirs, cache_dir, bridge, model_dir=""):
+def run_page(image_path, page_dir, font_dirs, cache_dir, bridge, model_dir="", opts=""):
     """문서함의 한 쪽을 변환한다. page_dir에 result.svg, result_scan.jpg(펴고 보정한 원본), page.pdf(화면 표시·내보내기용),
     result_report.json을 남긴다. 돌려주는 값은 run()과 같은 JSON."""
     import time
-    r = json.loads(run(image_path, page_dir, font_dirs, cache_dir, bridge, model_dir))
+    r = json.loads(run(image_path, page_dir, font_dirs, cache_dir, bridge, model_dir, opts))
     if not r.get("ok"):
         return json.dumps(r, ensure_ascii=False)
     try:
@@ -97,6 +118,44 @@ def run_page(image_path, page_dir, font_dirs, cache_dir, bridge, model_dir=""):
         r["stats"]["pdf_error"] = f"{type(e).__name__}: {e}"
         r["pdf_trace"] = traceback.format_exc()
     return json.dumps(r, ensure_ascii=False, default=str)
+
+
+def apply_edits(page_dir, edits_json, font_dirs, cache_dir):
+    """편집 작업 목록(JSON 배열)을 원본 요소에 처음부터 적용해 result.svg·page.pdf·elements.json을 다시 만든다.
+    돌려주는 값: {"ok": true, "applied": n, "failed": [...]} 또는 {"ok": false, "error": ...}"""
+    try:
+        import edit
+        edits = json.loads(str(edits_json)) if edits_json else []
+        r = edit.apply_edits(str(page_dir), edits, _faces(font_dirs, cache_dir))
+        return json.dumps(dict(ok=True, **r), ensure_ascii=False)
+    except BaseException as e:
+        return json.dumps(dict(ok=False, error=f"{type(e).__name__}: {e}", trace=traceback.format_exc()), ensure_ascii=False)
+
+
+def font_families(font_dirs, cache_dir):
+    """글꼴 모음 이름과 굵기들 [[이름, [굵기…], 고정폭?, 명조?], …] (이름순)"""
+    try:
+        fam = {}
+        for f in _faces(font_dirs, cache_dir):
+            if f.italic:
+                continue
+            fam.setdefault(f.family, set()).add(int(f.weight))
+            fam.setdefault("__mono__" + f.family, S.is_mono(f))
+            fam.setdefault("__serif__" + f.family, S.is_serif(f))
+        out = [[k, sorted(v), fam["__mono__" + k], fam["__serif__" + k]] for k, v in fam.items() if not k.startswith("__")]
+        out.sort(key=lambda x: x[0].lower())
+        return json.dumps(out, ensure_ascii=False)
+    except BaseException:
+        return "[]"
+
+
+def page_text(page_dir):
+    """쪽의 글자 줄 [[id, 글], ...] (위에서 아래로)"""
+    try:
+        import edit
+        return json.dumps(edit.text_of(str(page_dir)), ensure_ascii=False)
+    except BaseException:
+        return "[]"
 
 
 def export_pdf(spec_json, out_pdf, font_dirs, cache_dir):

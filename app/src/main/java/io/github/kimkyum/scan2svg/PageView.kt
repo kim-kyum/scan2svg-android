@@ -40,7 +40,26 @@ class PageView(ctx: Context) : View(ctx) {
     interface Callback {
         fun onInkChanged()
         fun onSelectionChanged(count: Int)
+        /** 고르기 도구: 쪽 좌표 (x, y)를 톡 눌렀다 */
+        fun onSelectTap(x: Float, y: Float) {}
+        /** 고르기 도구: 펜(또는 길게 누른 손가락)으로 (x0,y0)에서 (x1,y1)까지 끌었다(글자 범위 고르기) */
+        fun onSelectDrag(x0: Float, y0: Float, x1: Float, y1: Float, done: Boolean) {}
+        /** 고르기 도구: 고른 것을 (dx, dy)만큼 끌어 옮겼다 */
+        fun onSelectMoved(dx: Float, dy: Float) {}
     }
+
+    // 고르기 도구: 고른 요소 표시(쪽 좌표)
+    var marks: List<RectF> = emptyList()
+        set(v) { field = v; markOffset[0] = 0f; markOffset[1] = 0f; invalidate() }
+    var marksMovable = false
+    private val markOffset = FloatArray(2)
+    private var selDragging = false
+    private var selPending = false
+    private var selExtending = false
+    private var selDown = FloatArray(2)
+    private var selDownScreen = FloatArray(2)
+    private var selDownTime = 0L
+    private val markFill = Paint().apply { color = 0x333B82F6 }
 
     var callback: Callback? = null
 
@@ -126,6 +145,14 @@ class PageView(ctx: Context) : View(ctx) {
         setMode(mode, force = true)
     }
 
+    /** 같은 쪽의 파일이 바뀌었을 때(편집 뒤) 다시 읽는다. 확대 상태는 그대로 둔다. */
+    fun reload() {
+        keepView = true
+        setMode(mode, force = true)
+    }
+
+    private var keepView = false
+
     fun setMode(md: Mode, force: Boolean = false) {
         if (md == mode && !force) return
         val pageChanged = force
@@ -172,7 +199,8 @@ class PageView(ctx: Context) : View(ctx) {
                     viewW = pageW; viewH = pageH
                 }
                 baseRect.set(0f, 0f, viewW, viewH)
-                if (!fitted || md == Mode.PHOTO || pageChanged) fit()
+                if (keepView) keepView = false
+                else if (!fitted || md == Mode.PHOTO || pageChanged) fit()
                 scheduleTile()
                 invalidate()
             }
@@ -363,12 +391,78 @@ class PageView(ctx: Context) : View(ctx) {
         } else if (stylusDown || System.currentTimeMillis() - lastStylus < 400) {
             return true  // 펜을 쓰는 중의 손바닥
         }
+        if (tool == TOOL_SELECT && mode != Mode.PHOTO) return selectTouch(e, stylus)
         if (draws && (cur != null || erasing || lasso != null || moving || e.actionMasked == MotionEvent.ACTION_DOWN)) {
             if (e.pointerCount > 1 && !stylus) { cancelDrawing(); return gesture(e) }
             draw(e, stylus)
             return true
         }
         return gesture(e)
+    }
+
+    private fun selectTouch(e: MotionEvent, stylus: Boolean): Boolean {
+        if (e.pointerCount > 1) {
+            selPending = false; selExtending = false
+            if (selDragging) { selDragging = false; markOffset[0] = 0f; markOffset[1] = 0f; invalidate() }
+            return gesture(e)
+        }
+        val p = toPage(e.x, e.y)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                selDown = p; selDownScreen = floatArrayOf(e.x, e.y); selDownTime = System.currentTimeMillis()
+                val pad = 12f / scale()
+                if (marksMovable && marks.any { RectF(it).apply { inset(-pad, -pad) }.contains(p[0], p[1]) }) {
+                    selDragging = true
+                    markOffset[0] = 0f; markOffset[1] = 0f
+                } else {
+                    selPending = true
+                    gesture(e)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> when {
+                selDragging -> {
+                    markOffset[0] = p[0] - selDown[0]; markOffset[1] = p[1] - selDown[1]; invalidate()
+                }
+                selExtending -> callback?.onSelectDrag(selDown[0], selDown[1], p[0], p[1], false)
+                selPending -> {
+                    val moved = hypot(e.x - selDownScreen[0], e.y - selDownScreen[1]) > Ui.dp(context, 8f)
+                    if (moved) {
+                        if (stylus || System.currentTimeMillis() - selDownTime > 450) {
+                            selExtending = true; selPending = false
+                            callback?.onSelectDrag(selDown[0], selDown[1], p[0], p[1], false)
+                        } else {
+                            selPending = false
+                            gesture(e)
+                        }
+                    }
+                }
+                else -> gesture(e)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val up = e.actionMasked == MotionEvent.ACTION_UP
+                when {
+                    selDragging -> {
+                        selDragging = false
+                        val dx = markOffset[0]; val dy = markOffset[1]
+                        if (up && hypot(dx, dy) * scale() > Ui.dp(context, 4f)) callback?.onSelectMoved(dx, dy)
+                        else { markOffset[0] = 0f; markOffset[1] = 0f; invalidate() }
+                        if (up && hypot(dx, dy) * scale() <= Ui.dp(context, 4f)) callback?.onSelectTap(p[0], p[1])
+                    }
+                    selExtending -> {
+                        selExtending = false
+                        if (up) callback?.onSelectDrag(selDown[0], selDown[1], p[0], p[1], true)
+                    }
+                    selPending -> {
+                        selPending = false
+                        gesture(e)
+                        if (up) callback?.onSelectTap(p[0], p[1])
+                    }
+                    else -> gesture(e)
+                }
+            }
+            else -> gesture(e)
+        }
+        return true
     }
 
     private fun gesture(e: MotionEvent): Boolean {
@@ -699,6 +793,15 @@ class PageView(ctx: Context) : View(ctx) {
         c.save()
         c.concat(m)
         c.clipRect(page)
+        if (marks.isNotEmpty()) {
+            selPaint.strokeWidth = 2f / scale()
+            for (r0 in marks) {
+                val r = RectF(r0)
+                r.offset(markOffset[0], markOffset[1])
+                c.drawRect(r, markFill)
+                c.drawRect(r, selPaint)
+            }
+        }
         val sel = selection
         for ((i, s) in strokes.withIndex()) {
             if (moving && i in sel) {
@@ -735,6 +838,7 @@ class PageView(ctx: Context) : View(ctx) {
         const val TOOL_HL = 1
         const val TOOL_ERASER = 2
         const val TOOL_LASSO = 3
+        const val TOOL_SELECT = 4
         const val FINGER_PRESSURE = 0.6f
         const val SNAP_MS = 650L
         const val HOLD_SLOP = 6f

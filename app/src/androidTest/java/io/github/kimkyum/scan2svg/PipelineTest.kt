@@ -45,7 +45,10 @@ class PipelineTest {
         ctx.assets.open("sample_photo.jpg").use { i -> input.outputStream().use { i.copyTo(it) } }
         val page = Store.addPage(doc, input)
         val t0 = SystemClock.elapsedRealtime()
-        val r = Pipeline.runPage(ctx, page.src(doc), page.dir(doc)) { note(it) }
+        val prog = mutableListOf<String>()
+        val r = Pipeline.runPage(ctx, page.src(doc), page.dir(doc), onLog = { note(it) },
+            onProgress = { f, l -> prog += "${(f * 100).toInt()}% $l" })
+        note("progress: " + prog.joinToString(" → "))
         note("runPage ${(SystemClock.elapsedRealtime() - t0) / 1000.0}s ok=${r.optBoolean("ok")} error=${r.optString("error")}")
         note("stats: " + r.optJSONObject("stats")?.toString())
         assertTrue(r.optString("error") + r.optString("trace"), r.optBoolean("ok"))
@@ -60,12 +63,30 @@ class PipelineTest {
             File(page.dir(doc), it).takeIf { f -> f.exists() }?.copyTo(File(out, it), overwrite = true)
         }
 
+        // 1-1) 고치기: 첫 글자 줄의 앞 두 글자 색 바꾸기 + 글 바꾸기, 도형 하나 지우기
+        val idx = JSONObject(File(page.dir(doc), "elements.json").readText()).getJSONArray("items")
+        var tid = ""; var sid = ""
+        for (i in 0 until idx.length()) {
+            val it = idx.getJSONObject(i)
+            if (tid.isEmpty() && it.optString("kind") == "text") tid = it.getString("id")
+            if (sid.isEmpty() && it.optString("kind") == "shape") sid = it.getString("id")
+        }
+        val ops = JSONArray().put(JSONObject().put("op", "color").put("id", tid).put("range", JSONArray().put(0).put(2)).put("color", "#D62828"))
+            .put(JSONObject().put("op", "text").put("id", tid).put("text", "고친 제목"))
+        if (sid.isNotEmpty()) ops.put(JSONObject().put("op", "delete").put("id", sid))
+        val te = SystemClock.elapsedRealtime()
+        val ed = Pipeline.applyEdits(ctx, page.dir(doc), ops)
+        note("edits ${(SystemClock.elapsedRealtime() - te) / 1000.0}s: $ed")
+        assertTrue(ed.toString(), ed.optBoolean("ok"))
+        note("font families: " + Pipeline.fontFamilies(ctx).length())
+        File(page.dir(doc), "page.pdf").copyTo(File(out, "edited_page.pdf"), overwrite = true)
+
         // 1-2) 수학 문제지(모눈·수식·작은 글자, 밝은 책상) — 실기기에서 실패했던 종류
         val ws = Store.addPage(doc, File(ctx.cacheDir, "ws.jpg").also { f ->
             inst.context.assets.open("worksheet.jpg").use { i -> f.outputStream().use { i.copyTo(it) } }
         })
         val tw = SystemClock.elapsedRealtime()
-        val rw = Pipeline.runPage(ctx, ws.src(doc), ws.dir(doc)) { note("ws " + it) }
+        val rw = Pipeline.runPage(ctx, ws.src(doc), ws.dir(doc), onLog = { note("ws " + it) })
         note("worksheet ${(SystemClock.elapsedRealtime() - tw) / 1000.0}s ok=${rw.optBoolean("ok")} " +
             "total=${rw.optJSONObject("stats")?.optDouble("total_sec")} counts=${rw.optJSONObject("stats")?.optJSONObject("counts")}")
         listOf("result_compare.jpg", "page.pdf", "result_report.json").forEach {

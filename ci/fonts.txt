@@ -35,6 +35,90 @@ ofl/dohyeon/DoHyeon-Regular.ttf |  |  | ks
 ofl/jua/Jua-Regular.ttf |  |  | ks
 ofl/blackhansans/BlackHanSans-Regular.ttf |  |  | ks
 ofl/nanumpenscript/NanumPenScript-Regular.ttf |  |  | ks
+# ── 한글: 요즘 문서·앱에 흔한 고딕(각 공식 GitHub 저장소, OFL)
+gh:orioncactus/pretendard/main/packages/pretendard/dist/public/static/alternative/Pretendard-Light.ttf |  |  | ks
+gh:orioncactus/pretendard/main/packages/pretendard/dist/public/static/alternative/Pretendard-Regular.ttf |  |  | ks
+gh:orioncactus/pretendard/main/packages/pretendard/dist/public/static/alternative/Pretendard-Medium.ttf |  |  | ks
+gh:orioncactus/pretendard/main/packages/pretendard/dist/public/static/alternative/Pretendard-SemiBold.ttf |  |  | ks
+gh:orioncactus/pretendard/main/packages/pretendard/dist/public/static/alternative/Pretendard-Bold.ttf |  |  | ks
+gh:orioncactus/pretendard/main/packages/pretendard/dist/public/static/alternative/Pretendard-ExtraBold.ttf |  |  | ks
+gh:sun-typeface/SUIT/main/fonts/static/ttf/SUIT-Regular.ttf |  |  | ks
+gh:sun-typeface/SUIT/main/fonts/static/ttf/SUIT-Medium.ttf |  |  | ks
+gh:sun-typeface/SUIT/main/fonts/static/ttf/SUIT-Bold.ttf |  |  | ks
+gh:sun-typeface/SUIT/main/fonts/static/ttf/SUIT-ExtraBold.ttf |  |  | ks
+gh:spoqa/spoqa-han-sans/main/Original/SpoqaHanSansNeo/SpoqaHanSansNeo-Light.ttf |  |  | ks
+gh:spoqa/spoqa-han-sans/main/Original/SpoqaHanSansNeo/SpoqaHanSansNeo-Regular.ttf |  |  | ks
+gh:spoqa/spoqa-han-sans/main/Original/SpoqaHanSansNeo/SpoqaHanSansNeo-Medium.ttf |  |  | ks
+gh:spoqa/spoqa-han-sans/main/Original/SpoqaHanSansNeo/SpoqaHanSansNeo-Bold.ttf |  |  | ks
+# ── 한글: 손글씨·장식
+ofl/nanumbrushscript/NanumBrushScript-Regular.ttf |  |  | ks
+ofl/gaegu/Gaegu-Light.ttf |  |  | ks
+ofl/gaegu/Gaegu-Regular.ttf |  |  | ks
+ofl/gaegu/Gaegu-Bold.ttf |  |  | ks
+ofl/himelody/HiMelody-Regular.ttf |  |  | ks
+ofl/stylish/Stylish-Regular.ttf |  |  | ks
+ofl/gugi/Gugi-Regular.ttf |  |  | ks
+ofl/dongle/Dongle-Regular.ttf |  |  | ks
+ofl/orbit/Orbit-Regular.ttf |  |  | ks
+ofl/gamjaflower/GamjaFlower-Regular.ttf |  |  | ks
+ofl/poorstory/PoorStory-Regular.ttf |  |  | ks
+ofl/yeonsung/YeonSung-Regular.ttf |  |  | ks
+ofl/eastseadokdo/EastSeaDokdo-Regular.ttf |  |  | ks
+ofl/singleday/SingleDay-Regular.ttf |  |  | ks
+ofl/cutefont/CuteFont-Regular.ttf |  |  | ks
+# ── 로마자: 오피스·웹 문서에 흔한 것(Arial·Times·Courier·Calibri·Cambria와 폭이 같은 글꼴 포함)
+ofl/arimo/Arimo[wght].ttf | Arimo | 400,700
+ofl/arimo/Arimo-Italic[wght].ttf | Arimo | 400
+ofl/tinos/Tinos-Regular.ttf
+ofl/tinos/Tinos-Bold.ttf
+ofl/tinos/Tinos-Italic.ttf
+ofl/cousine/Cousine-Regular.ttf
+ofl/cousine/Cousine-Bold.ttf
+ofl/carlito/Carlito-Regular.ttf
+ofl/carlito/Carlito-Bold.ttf
+ofl/carlito/Carlito-Italic.ttf
+ofl/caladea/Caladea-Regular.ttf
+ofl/caladea/Caladea-Bold.ttf
+ofl/roboto/Roboto[wdth,wght].ttf | Roboto | 300,400,500,700
+ofl/roboto/Roboto-Italic[wdth,wght].ttf | Roboto | 400
+apache/robotoslab/RobotoSlab[wght].ttf | Roboto Slab | 400,700
+ofl/robotocondensed/RobotoCondensed[wght].ttf | Roboto Condensed | 400,700
+ofl/sourcesans3/SourceSans3[wght].ttf | Source Sans 3 | 400,600,700
+ofl/ptsans/PT_Sans-Web-Regular.ttf
+ofl/ptsans/PT_Sans-Web-Bold.ttf
+ofl/ptserif/PT_Serif-Web-Regular.ttf
+ofl/ptserif/PT_Serif-Web-Bold.ttf
+ofl/lora/Lora[wght].ttf | Lora | 400,700
+ofl/lora/Lora-Italic[wght].ttf | Lora | 400
+ofl/librebaskerville/LibreBaskerville[wght].ttf | Libre Baskerville | 400,700
+ofl/playfairdisplay/PlayfairDisplay[wght].ttf | Playfair Display | 400,700
+ofl/crimsonpro/CrimsonPro[wght].ttf | Crimson Pro | 400,600
+ofl/raleway/Raleway[wght].ttf | Raleway | 400,700
+ofl/nunito/Nunito[wght].ttf | Nunito | 400,700
+ofl/worksans/WorkSans[wght].ttf | Work Sans | 400,600
+ofl/firasans/FiraSans-Regular.ttf
+ofl/firasans/FiraSans-Medium.ttf
+ofl/firasans/FiraSans-Bold.ttf
+ofl/oswald/Oswald[wght].ttf | Oswald | 400,600
+ofl/barlow/Barlow-Regular.ttf
+ofl/barlow/Barlow-Bold.ttf
+ufl/ubuntu/Ubuntu-Regular.ttf
+ufl/ubuntu/Ubuntu-Bold.ttf
+sys:/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+sys:/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+sys:/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf
+# ── 고정폭(코드·명령줄)
+sys:/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf
+sys:/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf
+ofl/notosansmono/NotoSansMono[wdth,wght].ttf | Noto Sans Mono | 400,700
+ofl/robotomono/RobotoMono[wght].ttf | Roboto Mono | 400,700
+ofl/sourcecodepro/SourceCodePro[wght].ttf | Source Code Pro | 400,700
+ofl/jetbrainsmono/JetBrainsMono[wght].ttf | JetBrains Mono | 400
+ofl/ibmplexmono/IBMPlexMono-Regular.ttf
+ofl/ibmplexmono/IBMPlexMono-Bold.ttf
+ofl/courierprime/CourierPrime-Regular.ttf
+ofl/courierprime/CourierPrime-Bold.ttf
+ufl/ubuntumono/UbuntuMono-Regular.ttf
 # ── 로마자
 ofl/stixtwotext/STIXTwoText[wght].ttf | STIX Two Text | 400,700
 ofl/stixtwotext/STIXTwoText-Italic[wght].ttf | STIX Two Text | 400,700

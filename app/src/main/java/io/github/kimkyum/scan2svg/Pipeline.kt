@@ -16,11 +16,15 @@ object Pipeline {
     const val TAG = "scan2svg"
 
     /** 파이썬이 부르는 쪽: 진행 메시지 전달과 OCR. */
-    class Bridge(private val ctx: Context, private val onLog: (String) -> Unit) {
+    class Bridge(private val ctx: Context, private val onLog: (String) -> Unit,
+                 private val onProgress: (Float, String) -> Unit = { _, _ -> }) {
         fun log(s: String) {
             Log.i(TAG, s)
             onLog(s)
         }
+
+        /** 진행도(0~1)와 지금 하는 단계 이름 */
+        fun progress(frac: Double, label: String) = onProgress(frac.toFloat(), label)
 
         fun ocr(path: String): String = Ocr.recognize(path)
 
@@ -77,12 +81,15 @@ object Pipeline {
         ).toString()
 
     /** 사진 한 장을 변환해 page_dir에 결과를 남긴다. 오래 걸린다(수십 초): 백그라운드 스레드에서만 부른다. */
-    fun runPage(ctx: Context, input: File, pageDir: File, onLog: (String) -> Unit): JSONObject = try {
+    fun runPage(ctx: Context, input: File, pageDir: File, onLog: (String) -> Unit,
+                onProgress: (Float, String) -> Unit = { _, _ -> }): JSONObject = try {
         pageDir.mkdirs()
         JSONObject(
             python(ctx).getModule("android_main").callAttr(
-                "run_page", input.absolutePath, pageDir.absolutePath, fontDirs(ctx), cacheDir(ctx).absolutePath, Bridge(ctx, onLog),
+                "run_page", input.absolutePath, pageDir.absolutePath, fontDirs(ctx), cacheDir(ctx).absolutePath,
+                Bridge(ctx, onLog, onProgress),
                 if (Ort.available(ctx)) Ort.modelDir(ctx).absolutePath else "",
+                Settings.options(ctx),
             ).toString()
         )
     } catch (e: Throwable) {
@@ -90,14 +97,33 @@ object Pipeline {
         JSONObject().put("ok", false).put("error", e.toString())
     }
 
+    /** 편집 작업 목록을 쪽에 처음부터 다시 적용한다(result.svg·page.pdf·elements.json 갱신). 백그라운드 스레드에서만. */
+    fun applyEdits(ctx: Context, pageDir: File, edits: JSONArray): JSONObject = try {
+        JSONObject(
+            python(ctx).getModule("android_main").callAttr(
+                "apply_edits", pageDir.absolutePath, edits.toString(), fontDirs(ctx), cacheDir(ctx).absolutePath,
+            ).toString()
+        )
+    } catch (e: Throwable) {
+        Log.e(TAG, "edit failed", e)
+        JSONObject().put("ok", false).put("error", e.toString())
+    }
+
+    /** 앱이 가진 글꼴 모음 이름들 [[이름, [굵기…]], …] */
+    fun fontFamilies(ctx: Context): JSONArray = try {
+        JSONArray(python(ctx).getModule("android_main").callAttr("font_families", fontDirs(ctx), cacheDir(ctx).absolutePath).toString())
+    } catch (e: Throwable) {
+        JSONArray()
+    }
+
     /** 여러 쪽(필기 포함)을 PDF 하나로. 백그라운드 스레드에서만 부른다. */
-    fun exportPdf(ctx: Context, doc: Doc, pages: List<Page>, out: File): JSONObject = try {
+    fun exportPdf(ctx: Context, doc: Doc, pages: List<Page>, out: File, forceVector: Boolean = false): JSONObject = try {
         val arr = JSONArray()
         for (p in pages) {
             if (!p.svg(doc).exists()) continue
             val o = JSONObject().put("svg", p.svg(doc).absolutePath)
             if (p.ink(doc).exists()) o.put("ink", p.ink(doc).absolutePath)
-            if (p.bg == Page.BG_SCAN && p.scan(doc).exists()) o.put("scan", p.scan(doc).absolutePath)
+            if (!forceVector && p.bg == Page.BG_SCAN && p.scan(doc).exists()) o.put("scan", p.scan(doc).absolutePath)
             arr.put(o)
         }
         out.parentFile?.mkdirs()
@@ -127,6 +153,13 @@ object Engine {
     private val main = Handler(Looper.getMainLooper())
     private val listeners = mutableSetOf<Listener>()
     private val queued = mutableSetOf<String>()
+    private val progressMap = HashMap<String, Pair<Float, String>>()
+
+    /** 변환 중인 쪽의 진행도(0~1)와 단계 이름. 변환 중이 아니면 null. */
+    fun progress(docId: String, pageId: String): Pair<Float, String>? = synchronized(progressMap) { progressMap["$docId/$pageId"] }
+
+    /** 대기 중인 쪽 수(문서 전체) */
+    fun pending(): Int = synchronized(queued) { queued.size }
     private var resumed = false
 
     fun addListener(l: Listener) = synchronized(listeners) { listeners.add(l) }
@@ -174,13 +207,18 @@ object Engine {
                 CrashLog.context = "변환: ${doc.title} / 쪽 ${doc.pages.indexOf(page) + 1}"
                 notify(doc, page)
                 var last = 0L
-                val r = Pipeline.runPage(app, page.src(doc), page.dir(doc)) { msg ->
+                synchronized(progressMap) { progressMap[key] = 0.02f to "준비" }
+                val r = Pipeline.runPage(app, page.src(doc), page.dir(doc), { msg ->
                     page.message = msg.trim().lines().firstOrNull() ?: ""
                     val now = System.currentTimeMillis()
                     if (now - last > 300) {
                         last = now
                         notify(doc, page)
                     }
+                }) { frac, label ->
+                    synchronized(progressMap) { progressMap[key] = frac.coerceIn(0f, 1f) to label }
+                    last = System.currentTimeMillis()
+                    notify(doc, page)
                 }
                 File(page.dir(doc), "log.txt").writeText(r.toString(1))
                 if (r.optBoolean("ok") && page.svg(doc).exists()) {
@@ -200,6 +238,7 @@ object Engine {
                 page.status = Page.STATUS_FAILED
                 page.message = "변환 실패: $e"
             } finally {
+                synchronized(progressMap) { progressMap.remove(key) }
                 page.tries = 0
                 CrashLog.context = ""
                 synchronized(queued) { queued.remove(key) }
