@@ -29,6 +29,7 @@ class Page(
     var seconds: Double = 0.0,
     var textLines: Int = 0,
     var tries: Int = 0,                   // 변환을 시작했지만 끝을 보지 못한 횟수(변환 중 앱이 멈추면 늘어난다)
+    var scanReady: Boolean = false,       // 펴고 보정한 사진(result_scan.jpg)이 있다: 재구성 전에도 열고 필기할 수 있다
 ) {
     fun dir(doc: Doc) = File(doc.dir, id)
     fun src(doc: Doc) = File(dir(doc), "src.jpg")
@@ -39,10 +40,14 @@ class Page(
     fun ink(doc: Doc) = File(dir(doc), "ink.json")
     fun report(doc: Doc) = File(dir(doc), "result_report.json")
     val done get() = status == STATUS_DONE
+    /** 스캔(펴고 보정한 사진)을 볼 수 있다 */
+    val scannable get() = done || scanReady
+    /** 화면 갱신 판단용: 상태 + 스캔 준비 */
+    val stage get() = status + (if (scanReady) "+scan" else "")
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("status", status).put("bg", bg).put("message", message)
-        .put("w", widthPx).put("h", heightPx).put("sec", seconds).put("lines", textLines).put("tries", tries)
+        .put("w", widthPx).put("h", heightPx).put("sec", seconds).put("lines", textLines).put("tries", tries).put("scan", scanReady)
 
     companion object {
         const val STATUS_QUEUED = "queued"
@@ -54,7 +59,7 @@ class Page(
 
         fun fromJson(o: JSONObject) = Page(
             o.getString("id"), o.optString("status", STATUS_QUEUED), o.optString("bg", BG_VECTOR),
-            o.optString("message"), o.optInt("w"), o.optInt("h"), o.optDouble("sec", 0.0), o.optInt("lines"), o.optInt("tries"),
+            o.optString("message"), o.optInt("w"), o.optInt("h"), o.optDouble("sec", 0.0), o.optInt("lines"), o.optInt("tries"), o.optBoolean("scan"),
         )
     }
 }

@@ -107,8 +107,8 @@ object Saver {
         for (i in pages) {
             val p = doc.pages.getOrNull(i) ?: continue
             if ("ori" in kinds) out += Triple("ori", "${base}_${num(i)}_원본.jpg", i)
+            if ("scn" in kinds && p.scannable) out += Triple("scn", "${base}_${num(i)}_스캔.jpg", i)
             if (!p.done) continue
-            if ("scn" in kinds) out += Triple("scn", "${base}_${num(i)}_스캔.jpg", i)
             if ("rec_svg" in kinds) out += Triple("rec_svg", "${base}_${num(i)}_재구성.svg", i)
             if ("rec_png" in kinds) out += Triple("rec_png", "${base}_${num(i)}_재구성.png", i)
         }

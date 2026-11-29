@@ -2231,6 +2231,159 @@ def decide_locl(fits):
     return gain
 
 
+LAYOUT_SNAP = True
+HAND_SPLIT = True
+
+
+def blank_fills(comps, cand, u, W, extra=(), cmap=None, gray=None):
+    """빈칸 밑줄(가늘고 긴 가로 조각, 또는 옅은 선으로 먼저 뽑힌 가로선 extra=[(x0, x1, y)]) 바로 위,
+    밑줄 폭 안에 들어앉은 조각들의 번호. comps 행: [번호, x, y, w, h, 넓이]"""
+    hs = comps[cand, 4]
+    if len(hs) < 10:
+        return np.zeros(0, np.int64)
+    big_h = hs[hs >= 4 * u]
+    h0 = float(np.percentile(big_h, 80)) if len(big_h) >= 5 else float(np.median(hs))  # 글자 한 자 높이쯤
+    x, y, w, h = comps[:, 1], comps[:, 2], comps[:, 3], comps[:, 4]
+    thin = np.where((h <= max(4, 3 * u)) & (w >= 4 * h) & (w <= 0.35 * W))[0]
+    thin = thin[thin != 0]
+    # 끊긴 밑줄 조각을 잇는다(같은 높이, 틈이 좁으면)
+    segs = sorted([[float(x[k]), float(x[k] + w[k]), float(y[k] + h[k] / 2)] for k in thin], key=lambda t: (round(t[2] / 3), t[0]))
+    merged = []
+    for sg in segs:
+        if merged and abs(merged[-1][2] - sg[2]) <= 2 and sg[0] - merged[-1][1] <= 6 * u:
+            merged[-1][1] = max(merged[-1][1], sg[1])
+        else:
+            merged.append(list(sg))
+    lines = [tuple(m) for m in merged if m[1] - m[0] >= max(18 * u, 1.5 * h0)] + \
+            [(a, b, yy) for a, b, yy in extra if b - a >= max(18 * u, 1.5 * h0)]
+    out = set()
+    flat_ = (h <= max(4, 3 * u)) & (w >= 4 * h)
+    idx = np.where(cand & ~flat_)[0]
+    cx = x[idx] + w[idx] / 2
+    for lx0, lx1, uy in lines:
+        ux0, ux1, ulen = lx0 - 0.4 * h0, lx1 + 0.4 * h0, lx1 - lx0
+        inside = idx[(cx >= lx0) & (cx <= lx1) & (x[idx] >= ux0) & (x[idx] + w[idx] <= ux1) &
+                     (y[idx] + h[idx] <= uy + 3 * u) & (y[idx] >= uy - 2.3 * h0) & (y[idx] + h[idx] >= uy - 1.8 * h0)]
+        # 밑줄 폭에 견주어 너무 많이 차 있으면(밑줄 친 인쇄 글귀) 빼지 않는다 … 빈칸은 대개 듬성듬성 쓴다
+        if len(inside) and (w[inside].sum() <= 0.95 * ulen):
+            out.update(int(i) for i in inside)
+    if out and cmap is not None and gray is not None:
+        # 인쇄 글자(진함)는 남기고 연필처럼 옅은 것만: 조각마다 가장 진한 쪽(하위 20%) 밝기를 인쇄 글자들과 견준다
+        def dark_of(i):
+            _, x_, y_, w_, h_, _ = comps[i]
+            px = gray[y_:y_ + h_, x_:x_ + w_][cmap[y_:y_ + h_, x_:x_ + w_] == i]
+            return float(np.percentile(px, 20)) if len(px) else 255.0
+        ref_ids = np.where(cand)[0]
+        if len(ref_ids) > 400:
+            ref_ids = ref_ids[np.linspace(0, len(ref_ids) - 1, 400).astype(int)]
+        ref = float(np.median([dark_of(i) for i in ref_ids if i not in out] or [0.0]))
+        paper = float(np.percentile(gray, 90))
+        cut = ref + 0.3 * (paper - ref)
+        out = {i for i in out if dark_of(i) > cut}
+    return np.array(sorted(out), np.int64)
+
+
+def regularize_layout(texts, u, stats):
+    """워드 문서처럼: 줄마다 따로 놓인 글자 상자를 문서의 틀에 맞춘다.
+    - 들여쓰기: 줄 시작 위치(펜 원점)를 모아 몇 단계로 묶고, 같은 단계의 줄은 같은 x에서 시작하게 한다
+      ((1), ㄱ., 가., 1. 같은 머리가 같은 자리에 선다)
+    - 크기: 크기가 6% 안에 모인 줄들은 한 크기로(글꼴이 달라도 — 기본 글꼴로 바꾼 줄 포함)
+    - 줄 간격: 같은 단(가로 겹침)·같은 크기의 줄들이 거의 같은 간격으로 이어지면 그 간격에 딱 맞춘다
+    움직임은 작을 때만(들여쓰기 0.45em, 줄 간격 0.2줄 안) 한다 — 원래 자리와 크게 다르면 그대로 둔다."""
+    els = [e for e in texts if e.get("fit") is not None]
+    if len(els) < 3:
+        return
+    sizes = np.float32([e["size"] for e in els])
+    em = float(np.median(sizes))
+
+    # 1) 크기: 6% 안의 무리
+    order = np.argsort(sizes)
+    groups, cur = [], [order[0]]
+    for i in order[1:]:
+        if sizes[i] <= 1.06 * sizes[cur[0]]:
+            cur.append(i)
+        else:
+            groups.append(cur); cur = [i]
+    groups.append(cur)
+    n_size = 0
+    for g in groups:
+        if len(g) < 3:
+            continue
+        w = np.float32([len(els[i]["text"]) for i in g])
+        o = np.argsort(sizes[g])
+        c = np.cumsum(w[o])
+        med = float(sizes[g][o][np.searchsorted(c, c[-1] / 2)])
+        for i in g:
+            if abs(els[i]["size"] - med) > 0.005 * med:
+                els[i]["size"] = med
+                n_size += 1
+
+    # 2) 들여쓰기: 줄 시작 x를 묶는다
+    xs = np.float32([e["x"] for e in els])
+    tol = max(3.0 * u, 0.45 * em)
+    o = np.argsort(xs)
+    clusters, cur = [], [o[0]]
+    for i in o[1:]:
+        if xs[i] - xs[cur[-1]] <= tol * 0.6:
+            cur.append(i)
+        else:
+            clusters.append(cur); cur = [i]
+    clusters.append(cur)
+    n_ind, levels = 0, 0
+    for c in clusters:
+        if len(c) < 2:
+            continue
+        levels += 1
+        # 가장 흔한 자리(가중 중앙값)로
+        cx = float(np.median(xs[c]))
+        for i in c:
+            if 0.3 < abs(els[i]["x"] - cx) <= tol:
+                els[i]["x"] = cx
+                n_ind += 1
+
+    # 3) 줄 간격: 같은 단·같은 크기의 줄들을 위에서 아래로
+    def span(e):
+        f = e["fit"]
+        return f.x0, f.x0 + f.W
+    n_pitch = 0
+    used = set()
+    idx = sorted(range(len(els)), key=lambda i: els[i]["y"])
+    for i in idx:
+        if i in used:
+            continue
+        run = [i]
+        a0, a1 = span(els[i])
+        for j in idx:
+            if j in used or j in run or els[j]["y"] <= els[run[-1]]["y"]:
+                continue
+            b0, b1 = span(els[j])
+            same_col = min(a1, b1) - max(a0, b0) > 0.2 * min(a1 - a0, b1 - b0) or abs(els[j]["x"] - els[i]["x"]) < tol
+            if not same_col or abs(els[j]["size"] - els[i]["size"]) > 0.06 * els[i]["size"]:
+                continue
+            gap = els[j]["y"] - els[run[-1]]["y"]
+            if gap > 2.6 * els[i]["size"]:
+                break
+            if len(run) >= 2:
+                p = els[run[-1]]["y"] - els[run[-2]]["y"]
+                if abs(gap - p) > 0.18 * p:
+                    break
+            run.append(j)
+        if len(run) < 3:
+            continue
+        ys = np.float64([els[k]["y"] for k in run])
+        kk = np.arange(len(run), dtype=np.float64)
+        pitch, y0 = np.polyfit(kk, ys, 1)
+        fit = y0 + pitch * kk
+        if np.abs(fit - ys).max() > 0.2 * pitch:
+            continue
+        for k, yy in zip(run, fit):
+            if abs(els[k]["y"] - yy) > 0.3:
+                els[k]["y"] = float(yy)
+                n_pitch += 1
+            used.add(k)
+    stats.update(indent_levels=levels, indent_snapped=n_ind, pitch_snapped=n_pitch, size_snapped=n_size)
+
+
 def harmonize(fits):
     # 크기·띄어쓰기 합의: 같은 글꼴이고 크기가 4% 안에 모인 줄들은 한 문단의 줄들로 보고 값을 통일한다.
     # 줄 하나만으로는 '글자가 조금 작다'와 '띄어쓰기가 조금 좁다'를 가르기 어렵지만, 크기를 함께 정하고 나면
@@ -3008,23 +3161,36 @@ def write_svg(path, W, H, page_mm, layers, reference=None, review=None):
 # ─────────────────────────────────────────────────────────────────────────────
 # 8. 전체 흐름
 # ─────────────────────────────────────────────────────────────────────────────
-def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rectify=True,
-            embed_reference=True, debug_dir=None, min_text_score=0.78):
-    T = {}
-    t0 = time.time()
+def prepare(src, max_side=2400, do_rectify=True):
+    """1단계(빠름): 용지를 찾아 펴고 조명을 고른 사진. 돌려주는 값: (flat, page_mm, 용지를 찾았나).
+    앱은 이것을 먼저 '스캔'으로 보여 주고(필기 가능), 재구성은 뒤에서 이어 한다. 좌표는 재구성과 같다."""
     img = cv2.imread(src)
     if img is None:
         raise SystemExit(f"이미지를 열 수 없습니다: {src}")
-    stats = dict(source=os.path.basename(src))
-
-    # 1) 펴기 + 평탄화
     quad = find_page_quad(img) if do_rectify else None
     if quad is not None:
         page, page_mm = rectify(img, quad, max_side)
     else:
         k = min(1.0, max_side / max(img.shape[:2]))
         page, page_mm = (cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else img), None
-    flat = flatten_illumination(page)
+    return flatten_illumination(page), page_mm, quad is not None
+
+
+def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rectify=True,
+            embed_reference=True, debug_dir=None, min_text_score=0.78, prepared=None):
+    T = {}
+    t0 = time.time()
+    if prepared is None:
+        img = cv2.imread(src)
+        if img is None:
+            raise SystemExit(f"이미지를 열 수 없습니다: {src}")
+    stats = dict(source=os.path.basename(src))
+
+    # 1) 펴기 + 평탄화 (앱은 미리 해 둔 것을 넘긴다)
+    if prepared is None:
+        prepared = prepare(src, max_side, do_rectify)
+    flat, page_mm, found = prepared
+    quad = True if found else None
     H, W = flat.shape[:2]
     u = W / 1654.0  # 길이 임계값의 기준 단위(A4 200dpi에서 1)
     rules, work = extract_rules(flat, u)
@@ -3055,6 +3221,19 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
     big = (comps[:, 4] > 0.09 * H) | (comps[:, 3] > 0.30 * W) | (comps[:, 5] > (0.08 * W) ** 2)
     cand = ~big & (comps[:, 5] >= 6 * u * u)
     cand[0] = False
+    # 빈칸 밑줄 위에 써 넣은 것(대개 손글씨)은 인쇄 글자 줄에 섞이면 OCR을 흐린다 → 글자 줄 찾기에서 빼고 '손글씨' 층으로
+    ul = [(min(r["x1"], r["x2"]), max(r["x1"], r["x2"]), r["y1"]) for r in rules
+          if r.get("type") == "line" and abs(r["y1"] - r["y2"]) < 1.5 and abs(r["x2"] - r["x1"]) <= 0.35 * W]
+    hand_ids = blank_fills(comps, cand, u, W, ul, cmap, cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY)) if HAND_SPLIT \
+        else np.zeros(0, np.int64)
+    hand_map = np.zeros((H, W), bool)
+    if len(hand_ids):
+        cand[hand_ids] = False
+        for i in hand_ids:
+            _, x_, y_, w_, h_, _ = comps[i]
+            hand_map[y_:y_ + h_, x_:x_ + w_] |= cmap[y_:y_ + h_, x_:x_ + w_] == i
+        log(f"    빈칸 손글씨: 밑줄 위 조각 {len(hand_ids)}개를 글자 줄에서 뺌")
+    stats["blank_fill_parts"] = int(len(hand_ids))
     pre = []
     for ln in find_text_lines(cmap, comps, cand, H, W, u):
         x0, y0, x1, y1 = ln["box"]
@@ -3166,6 +3345,13 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
     if stats.get("reread_lines"):
         log(f"    다시 읽기: 미심쩍은 {stats['reread_lines']}줄을 다른 설정으로 재인식 → {stats['reread_changed']}줄 교체 ({T['reread']:.1f}s)")
 
+    # 문서에서 이미 자리 잡은 글꼴(글자 수 기준 상위): 맞는 글꼴이 없는 줄도 먼저 이 글꼴들로 그려 본다(문서 한 벌의 글꼴처럼)
+    doc_faces = defaultdict(float)
+    for f in fits:
+        r = f.result
+        if r is not None and r["score"] >= min_text_score and len(f.text) >= 4:
+            doc_faces[r["face"]] += len(f.text)
+    doc_faces = [fc for fc, _ in sorted(doc_faces.items(), key=lambda kv: -kv[1])[:3]]
     texts, review, text_report = [], [], []
     for f in fits:
         r = f.result
@@ -3177,10 +3363,14 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
             # 맞는 글꼴이 없을 때: 원래 모양 대신 기본 글꼴로 글자를 만든다(위치·크기는 원본에 맞춘다).
             # 굵기는 보통·굵게 둘 다 그려 보고 잉크와 더 잘 맞는 쪽(엉뚱한 줄에 아주 굵은 글꼴이 붙지 않게)
             best = None
-            for w in (400, 500, 700):
-                df = default_face(faces, r["face"] if r else None, weight=w)
+            tries = [default_face(faces, r["face"] if r else None, weight=w) for w in (400, 500, 700)]
+            tries += [fc for fc in doc_faces if fc not in tries and f.text.strip() and all(fc.supports(ch) for ch in f.text if not ch.isspace())]
+            w_doc = doc_faces[0].weight if doc_faces else 400
+            def adj(rr):  # 본문 굵기에서 멀어질수록 조금 깎는다(흐린 사진에서는 굵은 글꼴이 잉크를 더 덮어 점수가 오르기 쉽다)
+                return rr["score"] - 0.0001 * abs(rr["face"].weight - w_doc)
+            for df in tries:
                 rr = f.fine(df) if df is not None else None
-                if rr is not None and (best is None or rr["score"] > best["score"]):
+                if rr is not None and (best is None or adj(rr) > adj(best)):
                     best = rr
             if best is not None and best["score"] >= 0.55:
                 r, f.result, ok, fallback = best, best, True, True
@@ -3260,6 +3450,12 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
                     labels[Y0:Y1, X0:X1][roi == i] = f.bg
     log(f"    글자로 확정 {len(texts)}/{len(pre)}줄" + (f", 낱글자 대입으로 고친 글자 {stats['chars_fixed']}개" if stats.get("chars_fixed") else ""))
 
+    if LAYOUT_SNAP and texts:
+        t = time.time()
+        regularize_layout(texts, u, stats)
+        log(f"    문서 틀 맞추기: 들여쓰기 {stats.get('indent_levels', 0)}단계로 {stats.get('indent_snapped', 0)}줄, "
+            f"줄 간격 {stats.get('pitch_snapped', 0)}줄, 크기 {stats.get('size_snapped', 0)}줄 ({time.time() - t:.2f}s)")
+
     # 글자로 바꾸지 못한 줄의 잉크 자리: 아래 5)에서 이 자리의 조각은 사각형·타원으로 어림하지 않고
     # 원래 윤곽을 매끈한 곡선으로 따서, 줄마다 한 묶음('읽지 못한 글자')으로 둔다
     accepted = {id(el["fit"]) for el in texts}
@@ -3311,6 +3507,7 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
         level[i] = d
     items = []  # (cluster, lightness, area, [elements], is_primitive, level)
     glyphs = defaultdict(list)  # 읽지 못한 글자 줄 번호 → 조각들
+    hand_items = []  # 빈칸 손글씨 조각들
     for i in range(1, len(comps)):
         k, x, y, w, h, area = comps[i]
         p = 4
@@ -3331,7 +3528,9 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
                     M[hm] = 1
             M |= cv2.dilate(M, np.ones((5, 5), np.uint8)) & over.astype(np.uint8)
         gl = 0
-        if rej:
+        if hand_map[Y0:Y1, X0:X1][M > 0].mean() >= 0.6 if area else False:
+            gl = -1
+        elif rej:
             rv = rej_map[Y0:Y1, X0:X1][M > 0]
             rv = rv[rv > 0]
             if len(rv) >= 0.6 * area:
@@ -3342,7 +3541,9 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
             subs = trace_mask(M)
             els = [dict(type="path", subpaths=subs)] if subs else []
         els = [dict(shift_el(e, X0, Y0), bgr=pal_bgr[k - 1]) for e in els]
-        if els and gl:
+        if els and gl == -1:
+            hand_items.append([0, float(Lp[k - 1]), int(area), els, False, int(level[i])])
+        elif els and gl:
             glyphs[gl].append([0, float(Lp[k - 1]), int(area), els, False, int(level[i])])
         elif els:
             cl = int(cl_map[y, x + int(np.argmax(cmap[y, x:x + w] == i))])
@@ -3376,6 +3577,28 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
         f = rej[j - 1]
         unread.append(dict(type="group", items=[e for it in its for e in it[3]], ocr=f.text,
                            box=[int(f.x0), int(f.y0), int(f.x0 + f.W), int(f.y0 + f.H)]))
+    hand = []
+    if hand_items:  # 가까운 조각끼리(같은 빈칸) 한 묶음으로
+        boxes = []
+        for it in hand_items:
+            b = [1e9, 1e9, -1e9, -1e9]
+            for e in it[3]:
+                bb = el_bbox(e, W, H, 0)
+                b = [min(b[0], bb[0]), min(b[1], bb[1]), max(b[2], bb[2]), max(b[3], bb[3])]
+            boxes.append(b)
+        order_ = sorted(range(len(hand_items)), key=lambda i: (boxes[i][1], boxes[i][0]))
+        grp = []
+        for i in order_:
+            b = boxes[i]
+            for g in grp:
+                gb = g["box"]
+                if b[0] <= gb[2] + 25 * u and b[2] >= gb[0] - 25 * u and b[1] <= gb[3] + 6 * u and b[3] >= gb[1] - 6 * u:
+                    g["its"].append(hand_items[i]); g["box"] = [min(gb[0], b[0]), min(gb[1], b[1]), max(gb[2], b[2]), max(gb[3], b[3])]
+                    break
+            else:
+                grp.append(dict(its=[hand_items[i]], box=list(b)))
+        for g in grp:
+            hand.append(dict(type="group", items=[e for it in g["its"] for e in it[3]], box=[int(v) for v in g["box"]]))
     shapes = merge_dashes(shapes)
     shapes.sort(key=lambda e: -e_light(e) if e_light(e) < 254 else 1)
     images = []
@@ -3394,7 +3617,7 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
     # 6) 출력 + 검증
     grid = [dict(type="group", id="rules", items=rules)] if rules else []
     layers = [("images", "이미지 조각(벡터화 안 함)", images), ("rules", "옅은 선·모눈", grid), ("shapes", "도형", shapes),
-              ("illustrations", "일러스트", illus), ("unread", "읽지 못한 글자(윤곽)", unread),
+              ("illustrations", "일러스트", illus), ("unread", "읽지 못한 글자(윤곽)", unread), ("hand", "빈칸 손글씨", hand),
               ("math", "수식", maths), ("text", "글자", texts)]
     import edit as _edit
     _edit.assign_ids(layers)
@@ -3403,7 +3626,7 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
         _edit.save_elements(os.path.dirname(os.path.abspath(out_svg)), W, H, page_mm, layers, review)
     except Exception as e:
         log(f"    ! 편집용 요소 목록을 남기지 못함({type(e).__name__}: {e})")
-    preview = render(images + rules + shapes + illus + unread + maths + texts, W, H)
+    preview = render(images + rules + shapes + illus + unread + hand + maths + texts, W, H)
     diff = cv2.absdiff(cv2.GaussianBlur(flat, (0, 0), 1.5), cv2.GaussianBlur(preview, (0, 0), 1.5)).max(2)
     stats.update(mean_abs_diff=round(float(diff.mean()), 2), pixels_off=round(float((diff > 60).mean()) * 100, 3),
                  texts=text_report, palette=[to_hex(c) for c in pal_bgr],

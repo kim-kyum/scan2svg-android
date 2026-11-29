@@ -249,6 +249,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
             "text" -> "“" + s.optString("text").substring(ra, rb).take(24) + "”"
             "math" -> "수식"
             "unread" -> "읽지 못한 글자"
+            "hand" -> "빈칸 손글씨"
             "image" -> "사진"
             "part" -> "조각"
             else -> if (s.optBoolean("group")) "그림 묶음" else "도형"
@@ -274,7 +275,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
             chip("조각", !groupMode) { groupMode = false; Ui.toast(a, "다시 눌러 조각을 고르세요") }
             chip("묶음", groupMode) { groupMode = true; parentOf(s)?.let { ra = 0; rb = 0; select(it) } ?: buildBar() }
             if (kind == "math") icon(R.drawable.ic_function, "수식 고치기") { editLatex() }
-            if (kind == "unread") icon(R.drawable.ic_text_fields, "글자로 바꾸기") { toText() }
+            if (kind == "unread" || kind == "hand") icon(R.drawable.ic_text_fields, "글자로 바꾸기") { toText() }
             icon(R.drawable.ic_palette, "색") { pickColor(it) }
             icon(R.drawable.ic_text_increase, "크게") { commit(target("scale").put("factor", 1.1)) }
             icon(R.drawable.ic_text_decrease, "작게") { commit(target("scale").put("factor", 1 / 1.1)) }

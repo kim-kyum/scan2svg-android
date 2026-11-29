@@ -199,7 +199,6 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         statusBox = Ui.col(ctx).apply {
             background = Ui.round(0xCC000000.toInt(), Ui.dp(ctx, 12f))
             setPadding(Ui.dpi(ctx, 12), Ui.dpi(ctx, 6), Ui.dpi(ctx, 12), Ui.dpi(ctx, 6))
-            setOnClickListener { showLog() }
         }
         status = Ui.text(ctx, "", 13f)
         progress = android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -212,22 +211,114 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         frame.addView(statusBox, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = Ui.dpi(ctx, 10)
         })
-        root.addView(frame, Ui.lp(-1, 0, 1f))
-
-        // 아랫줄: 쪽 넘기기와 미리보기 띠
-        val bottom = Ui.row(ctx).apply {
-            setBackgroundColor(Ui.SURFACE)
-            setPadding(Ui.dpi(ctx, 6), Ui.dpi(ctx, 4), Ui.dpi(ctx, 6), Ui.dpi(ctx, 4))
-        }
-        bottom.addView(Ui.icon(ctx, R.drawable.ic_chevron_left, "앞 쪽") { showPage(index - 1) })
+        // 가운데: [왼쪽 칸] 쪽 [오른쪽 칸], 아래 칸 — 쪽 띠(미리보기·넘기기)는 아래·왼쪽·오른쪽 어디에나 붙일 수 있다
+        val middle = Ui.row(ctx, Gravity.TOP)
+        leftSlot = FrameLayout(ctx); rightSlot = FrameLayout(ctx); bottomSlot = FrameLayout(ctx)
+        middle.addView(leftSlot, LinearLayout.LayoutParams(-2, -1))
+        middle.addView(frame, LinearLayout.LayoutParams(0, -1, 1f))
+        middle.addView(rightSlot, LinearLayout.LayoutParams(-2, -1))
+        root.addView(middle, Ui.lp(-1, 0, 1f))
+        root.addView(bottomSlot, Ui.lp(-1, -2))
         strip = Ui.row(ctx)
-        bottom.addView(HorizontalScrollView(ctx).apply { addView(strip); isHorizontalScrollBarEnabled = false }, Ui.lp(0, -2, 1f))
-        counter = Ui.text(ctx, "", 14f).apply { setPadding(Ui.dpi(ctx, 8), 0, Ui.dpi(ctx, 8), 0) }
-        bottom.addView(counter)
-        bottom.addView(Ui.icon(ctx, R.drawable.ic_chevron_right, "다음 쪽") { showPage(index + 1) })
-        root.addView(bottom)
+        counter = Ui.text(ctx, "", 14f).apply { setPadding(Ui.dpi(ctx, 8), 0, Ui.dpi(ctx, 8), 0); gravity = Gravity.CENTER }
+        statusFrame = frame
+        dock = getPreferences(MODE_PRIVATE).getInt("dock", DOCK_BOTTOM)
+        statusSide = getPreferences(MODE_PRIVATE).getInt("statusSide", 0)
+        applyDock()
+        // 상태(진행) 알림을 옆으로 밀면 왼쪽·가운데·오른쪽으로 옮겨 간다
+        val fling = android.view.GestureDetector(ctx, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: android.view.MotionEvent) = true
+            override fun onSingleTapUp(e: android.view.MotionEvent): Boolean { showLog(); return true }
+            override fun onFling(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, vx: Float, vy: Float): Boolean {
+                if (Math.abs(vx) < Math.abs(vy)) return false
+                statusSide = (statusSide + if (vx > 0) 1 else -1).coerceIn(-1, 1)
+                getPreferences(MODE_PRIVATE).edit().putInt("statusSide", statusSide).apply()
+                placeStatus(); return true
+            }
+        })
+        statusBox.setOnTouchListener { _, e -> fling.onTouchEvent(e) }
 
         setContentView(root)
+    }
+
+    // ───────────── 쪽 띠 붙이기(아래·왼쪽·오른쪽) ─────────────
+
+    private lateinit var leftSlot: FrameLayout
+    private lateinit var rightSlot: FrameLayout
+    private lateinit var bottomSlot: FrameLayout
+    private lateinit var statusFrame: FrameLayout
+    private var dock = DOCK_BOTTOM
+    private var statusSide = 0   // -1 왼쪽, 0 가운데, 1 오른쪽
+
+    private fun setDock(d: Int) {
+        dock = d
+        getPreferences(MODE_PRIVATE).edit().putInt("dock", d).apply()
+        applyDock()
+    }
+
+    private fun applyDock() {
+        val ctx = this
+        for (slot in listOf(leftSlot, rightSlot, bottomSlot)) slot.removeAllViews()
+        (strip.parent as? ViewGroup)?.removeView(strip)
+        (counter.parent as? ViewGroup)?.removeView(counter)
+        val side = dock != DOCK_BOTTOM
+        strip.orientation = if (side) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        val panel: LinearLayout
+        // 띠를 옆으로(또는 아래로) 밀어 옮기기
+        val swipe = android.view.GestureDetector(ctx, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: android.view.MotionEvent) = false
+            override fun onFling(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, vx: Float, vy: Float): Boolean {
+                val horiz = Math.abs(vx) > Math.abs(vy) * 1.3f
+                when {
+                    !side && horiz -> setDock(if (vx < 0) DOCK_LEFT else DOCK_RIGHT)
+                    side && horiz && dock == DOCK_LEFT && vx > 0 -> setDock(DOCK_RIGHT)
+                    side && horiz && dock == DOCK_RIGHT && vx < 0 -> setDock(DOCK_LEFT)
+                    else -> return false
+                }
+                return true
+            }
+        })
+        val dockBtn = Ui.icon(ctx, when (dock) { DOCK_BOTTOM -> R.drawable.ic_dock_to_left; DOCK_LEFT -> R.drawable.ic_dock_to_right
+            else -> R.drawable.ic_dock_to_bottom }, "쪽 띠 옮기기(아래 → 왼쪽 → 오른쪽)") {
+            setDock(when (dock) { DOCK_BOTTOM -> DOCK_LEFT; DOCK_LEFT -> DOCK_RIGHT; else -> DOCK_BOTTOM })
+        }
+        if (side) {
+            panel = Ui.col(ctx).apply {
+                setBackgroundColor(Ui.SURFACE)
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(Ui.dpi(ctx, 4), Ui.dpi(ctx, 4), Ui.dpi(ctx, 4), Ui.dpi(ctx, 4))
+            }
+            panel.addView(dockBtn)
+            panel.addView(Ui.icon(ctx, R.drawable.ic_expand_less, "앞 쪽") { showPage(index - 1) })
+            val sc = android.widget.ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(strip) }
+            panel.addView(sc, LinearLayout.LayoutParams(-2, 0, 1f))
+            panel.addView(counter)
+            panel.addView(Ui.icon(ctx, R.drawable.ic_expand_more, "다음 쪽") { showPage(index + 1) })
+            (if (dock == DOCK_LEFT) leftSlot else rightSlot).addView(panel, FrameLayout.LayoutParams(Ui.dpi(ctx, 72), -1))
+            sc.setOnTouchListener { _, e -> swipe.onTouchEvent(e); false }
+        } else {
+            panel = Ui.row(ctx).apply {
+                setBackgroundColor(Ui.SURFACE)
+                setPadding(Ui.dpi(ctx, 6), Ui.dpi(ctx, 4), Ui.dpi(ctx, 6), Ui.dpi(ctx, 4))
+            }
+            panel.addView(Ui.icon(ctx, R.drawable.ic_chevron_left, "앞 쪽") { showPage(index - 1) })
+            val sc = HorizontalScrollView(ctx).apply { addView(strip); isHorizontalScrollBarEnabled = false }
+            panel.addView(sc, Ui.lp(0, -2, 1f))
+            panel.addView(counter)
+            panel.addView(Ui.icon(ctx, R.drawable.ic_chevron_right, "다음 쪽") { showPage(index + 1) })
+            panel.addView(dockBtn)
+            bottomSlot.addView(panel, FrameLayout.LayoutParams(-1, -2))
+        }
+        panel.setOnTouchListener { _, e -> swipe.onTouchEvent(e); true }
+        placeStatus()
+    }
+
+    private fun placeStatus() {
+        val lp = statusBox.layoutParams as? FrameLayout.LayoutParams ?: return
+        val h = when (statusSide) { -1 -> Gravity.START; 1 -> Gravity.END; else -> Gravity.CENTER_HORIZONTAL }
+        lp.gravity = Gravity.BOTTOM or h
+        lp.marginStart = Ui.dpi(this, 10); lp.marginEnd = Ui.dpi(this, 10)
+        statusBox.layoutParams = lp
     }
 
     private fun sep() = View(this).apply {
@@ -253,6 +344,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         index = i.coerceIn(0, doc.pages.size - 1)
         val p = doc.pages[index]
         val mode = when {
+            !p.done && p.scanReady -> PageView.Mode.SCAN
             !p.done -> PageView.Mode.PHOTO
             p.bg == Page.BG_SCAN -> PageView.Mode.SCAN
             else -> PageView.Mode.VECTOR
@@ -260,16 +352,19 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         pageView.setPage(p.pdf(doc), p.scan(doc), p.src(doc), p.widthPx, p.heightPx, mode, Ink.load(p.ink(doc)))
         editor.setPage(doc, p)
         shownPage = p.id
-        shownStatus = p.status
+        shownStatus = p.stage
         updateModeButtons(); updateCounter(); updateStatus(); updateUndo(); highlightStrip()
     }
 
     private fun setViewMode(m: PageView.Mode) {
         val p = current() ?: return
-        if (!p.done && m != PageView.Mode.PHOTO) {
-            Ui.toast(this, "아직 변환 중입니다"); return
+        if (m == PageView.Mode.VECTOR && !p.done) {
+            Ui.toast(this, "재구성은 아직 변환 중입니다 — 스캔 보기에서 먼저 필기할 수 있습니다"); return
         }
-        if (m != PageView.Mode.PHOTO) {
+        if (m == PageView.Mode.SCAN && !p.scannable) {
+            Ui.toast(this, "스캔을 준비하는 중입니다"); return
+        }
+        if (m != PageView.Mode.PHOTO && p.done) {
             val bg = if (m == PageView.Mode.SCAN) Page.BG_SCAN else Page.BG_VECTOR
             if (p.bg != bg) { p.bg = bg; Store.save(doc) }
         }
@@ -313,10 +408,12 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
     override fun onPageChanged(docId: String, pageId: String) {
         if (docId != doc.id) return
         val p = doc.page(pageId) ?: return
-        if (p.id == shownPage && p.status != shownStatus && (p.status == Page.STATUS_DONE || shownStatus == Page.STATUS_DONE)) {
-            showPage(index)   // 변환이 끝나면 재구성 결과로 바꿔 보여 준다
+        val st = shownStatus ?: ""
+        if (p.id == shownPage && p.stage != st && (p.done || st.startsWith(Page.STATUS_DONE) ||
+                (p.scanReady && !st.endsWith("+scan")))) {
+            showPage(index)   // 스캔이 준비되거나 재구성이 끝나면 바꿔 보여 준다(필기는 그대로)
         } else if (p.id == shownPage) {
-            shownStatus = p.status
+            shownStatus = p.stage
         }
         updateStatus()
         updateThumbLabel(pageId)
@@ -341,7 +438,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
             cell.addView(img, LinearLayout.LayoutParams(Ui.dpi(this, 40), Ui.dpi(this, 56)))
             cell.addView(Ui.text(this, label(k, p), 11f, Ui.DIM))
             strip.addView(cell)
-            shownThumb[p.id] = p.status
+            shownThumb[p.id] = p.stage
             thumbPool.execute {
                 val b = thumb(p)
                 runOnUiThread { img.setImageBitmap(b) }
@@ -365,11 +462,11 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
                 val k = doc.pages.indexOfFirst { it.id == pageId }
                 val p = doc.pages.getOrNull(k) ?: return
                 (cell.getChildAt(1) as TextView).text = label(k, p)
-                if (p.done && p.status != shownThumb[p.id]) thumbPool.execute {
+                if (p.scannable && p.stage != shownThumb[p.id]) thumbPool.execute {
                     val b = thumb(p)
                     runOnUiThread { (cell.getChildAt(0) as ImageView).setImageBitmap(b) }
                 }
-                shownThumb[p.id] = p.status
+                shownThumb[p.id] = p.stage
             }
         }
     }
@@ -396,7 +493,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
                     }
                 }
             }
-        } else listOf(p.preview(doc), p.src(doc)).firstOrNull { it.exists() }?.let { decodeSmall(it, 80) }
+        } else listOf(p.preview(doc), p.scan(doc), p.src(doc)).firstOrNull { it.exists() }?.let { decodeSmall(it, 80) }
     } catch (e: Throwable) {
         null
     }
@@ -523,7 +620,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
     private fun saveInkNow() {
         main.removeCallbacks(saveInk)
         val p = doc.pages.firstOrNull { it.id == shownPage } ?: return
-        if (!p.done) return
+        if (!p.scannable) return
         val f = p.ink(doc)
         if (pageView.strokes.isEmpty() && !f.exists()) return
         try { Ink.save(f, pageView.strokes) } catch (e: Exception) { Ui.toast(this, "필기 저장 실패: $e") }
@@ -710,6 +807,9 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         const val START_CAMERA = "camera"
         const val START_IMPORT = "import"
         const val START_SAMPLE = "sample"
+        const val DOCK_BOTTOM = 0
+        const val DOCK_LEFT = 1
+        const val DOCK_RIGHT = 2
         const val REQ_CAMERA = 1
         const val REQ_IMPORT = 2
 

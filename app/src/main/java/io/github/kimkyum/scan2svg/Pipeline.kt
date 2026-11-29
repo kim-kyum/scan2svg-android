@@ -17,7 +17,11 @@ object Pipeline {
 
     /** 파이썬이 부르는 쪽: 진행 메시지 전달과 OCR. */
     class Bridge(private val ctx: Context, private val onLog: (String) -> Unit,
-                 private val onProgress: (Float, String) -> Unit = { _, _ -> }) {
+                 private val onProgress: (Float, String) -> Unit = { _, _ -> },
+                 private val onScan: (Int, Int) -> Unit = { _, _ -> }) {
+        /** 1단계(펴기·보정)가 끝나 result_scan.jpg가 생겼다 */
+        fun scanReady(w: Int, h: Int) = onScan(w, h)
+
         fun log(s: String) {
             Log.i(TAG, s)
             onLog(s)
@@ -82,12 +86,12 @@ object Pipeline {
 
     /** 사진 한 장을 변환해 page_dir에 결과를 남긴다. 오래 걸린다(수십 초): 백그라운드 스레드에서만 부른다. */
     fun runPage(ctx: Context, input: File, pageDir: File, onLog: (String) -> Unit,
-                onProgress: (Float, String) -> Unit = { _, _ -> }): JSONObject = try {
+                onProgress: (Float, String) -> Unit = { _, _ -> }, onScan: (Int, Int) -> Unit = { _, _ -> }): JSONObject = try {
         pageDir.mkdirs()
         JSONObject(
             python(ctx).getModule("android_main").callAttr(
                 "run_page", input.absolutePath, pageDir.absolutePath, fontDirs(ctx), cacheDir(ctx).absolutePath,
-                Bridge(ctx, onLog, onProgress),
+                Bridge(ctx, onLog, onProgress, onScan),
                 if (Ort.available(ctx)) Ort.modelDir(ctx).absolutePath else "",
                 Settings.options(ctx),
             ).toString()
@@ -216,10 +220,15 @@ object Engine {
                         last = now
                         notify(doc, page)
                     }
-                }) { frac, label ->
+                }, { frac, label ->
                     synchronized(progressMap) { progressMap[key] = frac.coerceIn(0f, 1f) to label }
-                CrashLog.mark(app, CrashLog.context + " · 단계: $label")
+                    CrashLog.mark(app, CrashLog.context + " · 단계: $label")
                     last = System.currentTimeMillis()
+                    notify(doc, page)
+                }) { w, h ->
+                    page.widthPx = w; page.heightPx = h; page.scanReady = true
+                    page.message = "스캔 준비됨 — 재구성 중(그동안 스캔 보기에서 필기할 수 있습니다)"
+                    Store.save(doc)
                     notify(doc, page)
                 }
                 File(page.dir(doc), "log.txt").writeText(r.toString(1))

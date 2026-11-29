@@ -101,8 +101,24 @@ def run(image_path, out_dir, font_dirs, cache_dir, bridge, model_dir="", opts=""
                 S.MATH_BACKEND = _DeviceMath(bridge, str(model_dir), cache_dir, [str(d) for d in font_dirs])
             except Exception as e:
                 bridge.log(f"    ! 수식 인식을 준비하지 못함({type(e).__name__}: {e})")
+        # 1단계: 펴기·보정만 먼저 해서 '스캔'을 내놓는다(앱이 바로 열고 필기할 수 있게)
+        import time as _t
+        t0 = _t.time()
+        prepared = S.prepare(image_path, max_side=2400)
+        flat = prepared[0]
+        import cv2
+        tmp = os.path.join(out_dir, "result_scan.jpg.tmp")
+        cv2.imwrite(tmp + ".jpg", flat, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        os.replace(tmp + ".jpg", os.path.join(out_dir, "result_scan.jpg"))
+        h, w = flat.shape[:2]
+        bridge.log(f"[1] 스캔 준비 {w}x{h} ({_t.time() - t0:.1f}s)")
+        try:
+            bridge.scanReady(int(w), int(h))
+        except Exception:
+            pass
+        # 2단계: 재구성
         stats = S.process(image_path, os.path.join(out_dir, "result.svg"),
-                          font_dirs=[str(d) for d in font_dirs], max_side=2400)
+                          font_dirs=[str(d) for d in font_dirs], max_side=2400, prepared=prepared)
         stats["ocr_calls"] = ocr.n
         return json.dumps(dict(ok=True, stats=stats), ensure_ascii=False, default=str)
     except BaseException as e:  # process()는 입력이 잘못되면 SystemExit를 던진다
