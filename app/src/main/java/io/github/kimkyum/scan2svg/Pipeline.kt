@@ -205,6 +205,7 @@ object Engine {
                 page.tries += 1
                 Store.save(doc)
                 CrashLog.context = "변환: ${doc.title} / 쪽 ${doc.pages.indexOf(page) + 1}"
+                CrashLog.mark(app, CrashLog.context + " (사진 ${page.src(doc).length() / 1024}KB)")
                 notify(doc, page)
                 var last = 0L
                 synchronized(progressMap) { progressMap[key] = 0.02f to "준비" }
@@ -217,6 +218,7 @@ object Engine {
                     }
                 }) { frac, label ->
                     synchronized(progressMap) { progressMap[key] = frac.coerceIn(0f, 1f) to label }
+                CrashLog.mark(app, CrashLog.context + " · 단계: $label")
                     last = System.currentTimeMillis()
                     notify(doc, page)
                 }
@@ -241,6 +243,7 @@ object Engine {
                 synchronized(progressMap) { progressMap.remove(key) }
                 page.tries = 0
                 CrashLog.context = ""
+                CrashLog.mark(app, null)
                 synchronized(queued) { queued.remove(key) }
                 if (Store.get(app, doc.id)?.page(page.id) != null) Store.save(doc)
                 notify(doc, page)

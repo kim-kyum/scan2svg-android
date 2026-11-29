@@ -38,6 +38,17 @@ class App : PyApplication() {
 
 object CrashLog {
     private fun file(ctx: Context) = File(ctx.filesDir, "crash.txt")
+    private fun doingFile(ctx: Context) = File(ctx.filesDir, "doing.txt")
+    private fun pyFault(ctx: Context) = File(File(ctx.cacheDir, "scan2svg"), "py_fault.txt")
+
+    /** 지금 하는 일을 파일에 적어 둔다(네이티브 오류로 앱이 갑자기 죽어도 다음 실행 때 알 수 있게). null이면 지운다. */
+    fun mark(ctx: Context, what: String?) {
+        try {
+            if (what == null) doingFile(ctx).delete()
+            else doingFile(ctx).writeText("${stamp(System.currentTimeMillis())}  $what")
+        } catch (_: Exception) {
+        }
+    }
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("crash", Context.MODE_PRIVATE)
 
     /** 지금 하던 일(변환 중인 쪽 등). 멈춘 기록에 함께 적는다. */
@@ -86,15 +97,43 @@ object CrashLog {
                         ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "앱 시작 실패"
                         else -> null
                     } ?: continue
+                    var extra = ""
+                    if (x.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && Build.VERSION.SDK_INT >= 31) {
+                        extra = try { x.traceInputStream?.use { nativeFrames(it.readBytes()) } ?: "" } catch (_: Exception) { "" }
+                    }
                     parts += "${stamp(x.timestamp)}  $why\n" + info(ctx) +
-                        "기록: ${x.description ?: "-"} (상태 ${x.status}, 메모리 ${x.pss / 1024}MB)"
+                        "기록: ${x.description ?: "-"} (상태 ${x.status}, 메모리 ${x.pss / 1024}MB)" +
+                        (if (extra.isNotEmpty()) "\n$extra" else "")
                 }
                 if (newest > seen) prefs(ctx).edit().putLong("exit_seen", newest).apply()
             } catch (e: Exception) {
                 Log.w(Pipeline.TAG, "exit info", e)
             }
         }
+        if (parts.isNotEmpty()) {
+            doingFile(ctx).takeIf { it.exists() }?.let { parts += "멈출 때 하던 일: " + it.readText(); it.delete() }
+            pyFault(ctx).takeIf { it.exists() && it.length() > 0 }?.let {
+                parts += "파이썬 위치:\n" + it.readText().take(6000)
+                it.writeText("")
+            }
+        }
         return if (parts.isEmpty()) null else parts.joinToString("\n\n")
+    }
+
+    /** 네이티브 멈춤 기록(tombstone, protobuf)에서 읽을 수 있는 라이브러리·함수 이름만 뽑는다 */
+    private fun nativeFrames(b: ByteArray): String {
+        val runs = mutableListOf<String>()
+        val sb = StringBuilder()
+        for (x in b) {
+            val c = x.toInt() and 0xFF
+            if (c in 0x20..0x7E) sb.append(c.toChar()) else {
+                if (sb.length >= 5) runs += sb.toString()
+                sb.setLength(0)
+            }
+        }
+        val keep = runs.filter { it.contains(".so") || it.startsWith("SIG") || it.contains("Abort") || it.contains("abort") ||
+            it.contains("::") || it.startsWith("_Z") || it.contains("Fatal") }
+        return keep.distinct().take(30).joinToString("\n") { "  " + it.take(160) }
     }
 
     /** 지난번에 멈춘 기록이 있으면 알려 주고, 복사·공유할 수 있게 한다. */

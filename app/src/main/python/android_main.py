@@ -47,6 +47,21 @@ class _DeviceMath:
         return self.reader.read(crop)
 
 
+_FAULT = None
+
+
+def _fault_on(cache_dir):
+    """파이썬·네이티브 코드가 멈추면(SIGSEGV 등) 그때의 파이썬 호출 위치를 파일에 남긴다(다음 실행 때 앱이 보여 준다)."""
+    global _FAULT
+    try:
+        import faulthandler
+        if _FAULT is None:
+            _FAULT = open(os.path.join(str(cache_dir), "py_fault.txt"), "w")
+            faulthandler.enable(_FAULT, all_threads=True)
+    except Exception:
+        pass
+
+
 def _options(opts):
     """앱 설정(JSON 문자열): {"fallback_font": true, "context_check": true}"""
     try:
@@ -73,6 +88,7 @@ def run(image_path, out_dir, font_dirs, cache_dir, bridge, model_dir="", opts=""
         image_path, out_dir, cache_dir = str(image_path), str(out_dir), str(cache_dir)
         os.makedirs(out_dir, exist_ok=True)
         os.makedirs(cache_dir, exist_ok=True)
+        _fault_on(cache_dir)
         S.LOG_SINK = lambda s: bridge.log(str(s))
         S.PROGRESS = _progress(bridge)
         _options(opts)
@@ -125,6 +141,7 @@ def apply_edits(page_dir, edits_json, font_dirs, cache_dir):
     돌려주는 값: {"ok": true, "applied": n, "failed": [...]} 또는 {"ok": false, "error": ...}"""
     try:
         import edit
+        _fault_on(cache_dir)
         edits = json.loads(str(edits_json)) if edits_json else []
         r = edit.apply_edits(str(page_dir), edits, _faces(font_dirs, cache_dir))
         return json.dumps(dict(ok=True, **r), ensure_ascii=False)
