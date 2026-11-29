@@ -23,13 +23,14 @@ import android.widget.LinearLayout
 import java.io.File
 
 /**
- * 저장: 기기의 '문서/Scan2SVG' 폴더(내 파일 → 내장 저장공간 → Documents → Scan2SVG)에 정해진 이름으로 넣는다.
+ * 저장: 기기의 '문서/Scanote' 폴더(내 파일 → 내장 저장공간 → Documents → Scanote)에 정해진 이름으로 넣는다.
+ * (앱 이름을 바꾸기 전 0.1.1001까지는 'Documents/Scan2SVG'에 저장했다. 그 파일은 그대로 남는다)
  *   이름_3쪽_원본.jpg · 이름_3쪽_스캔.jpg · 이름_3쪽_재구성.svg · 이름_3쪽_재구성.png · 이름_3쪽.pdf · (모든 쪽) 이름.pdf
  * 같은 이름이 이미 있으면 한 번 묻는다(덮어쓰기 / 둘 다 두기 / 취소).
  */
 object Saver {
-    const val FOLDER = "Scan2SVG"
-    const val WHERE = "내 파일 › Documents › Scan2SVG"
+    const val FOLDER = "Scanote"
+    const val WHERE = "내 파일 › Documents › Scanote"
 
     class Item(val src: File, val name: String, val mime: String)
 

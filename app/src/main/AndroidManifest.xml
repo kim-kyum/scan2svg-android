@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- 카메라는 기기의 카메라 앱을 불러 쓰므로 권한이 필요 없다. 인터넷 권한도 없다: 모든 처리는 기기 안에서 한다. -->
-    <!-- 안드로이드 9 이하에서 '문서/Scan2SVG' 폴더에 저장할 때만 필요(10부터는 권한 없이 저장한다) -->
+    <!-- 안드로이드 9 이하에서 '문서/Scanote' 폴더에 저장할 때만 필요(10부터는 권한 없이 저장한다) -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <queries>
