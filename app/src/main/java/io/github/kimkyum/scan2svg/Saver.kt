@@ -39,6 +39,8 @@ object Saver {
         Triple("rec_svg", R.drawable.ic_format_shapes, "재구성 SVG"),
         Triple("rec_png", R.drawable.ic_image, "재구성 PNG"),
         Triple("pdf", R.drawable.ic_picture_as_pdf, "PDF"),
+        // 인식 고치기용: 쪽 폴더의 결과 파일(보고서·요소 목록·스캔 등)을 zip 하나로. adb 없이 드라이브로 보내려고
+        Triple("diag", R.drawable.ic_science, "진단 묶음"),
     )
 
     /** 저장 창: 이름·종류·범위를 고르고 저장하거나 공유한다. */
@@ -108,6 +110,7 @@ object Saver {
             val p = doc.pages.getOrNull(i) ?: continue
             if ("ori" in kinds) out += Triple("ori", "${base}_${num(i)}_원본.jpg", i)
             if ("scn" in kinds && p.scannable) out += Triple("scn", "${base}_${num(i)}_스캔.jpg", i)
+            if ("diag" in kinds) out += Triple("diag", "${base}_${num(i)}_진단.zip", i)   // 실패한 쪽도 보낼 수 있게
             if (!p.done) continue
             if ("rec_svg" in kinds) out += Triple("rec_svg", "${base}_${num(i)}_재구성.svg", i)
             if ("rec_png" in kinds) out += Triple("rec_png", "${base}_${num(i)}_재구성.png", i)
@@ -167,6 +170,7 @@ object Saver {
                         tmp.delete()
                         items += Item(out, name, "image/png")
                     }
+                    "diag" -> { zipDiag(a, doc.pages[i].dir(doc), out); items += Item(out, name, "application/zip") }
                     "pdf" -> {
                         val ps = if (i >= 0) listOf(doc.pages[i]) else doc.pages.filter { it.done }
                         val r = Pipeline.exportPdf(a, doc, ps, out)
@@ -179,6 +183,28 @@ object Saver {
             }
         }
         return items to errs.joinToString("\n")
+    }
+
+    /** 쪽 폴더의 파일을 zip으로(편집 원본 .pkl은 크고 기기 밖에선 안 써서 뺀다) + 마지막 파이썬 멈춤 기록 */
+    private fun zipDiag(ctx: Context, pageDir: File, out: File) {
+        java.util.zip.ZipOutputStream(out.outputStream().buffered()).use { z ->
+            fun add(f: File, entry: String) {
+                z.putNextEntry(java.util.zip.ZipEntry(entry))
+                f.inputStream().use { it.copyTo(z) }
+                z.closeEntry()
+            }
+            pageDir.walkTopDown().filter { it.isFile && !it.name.endsWith(".pkl") }.forEach {
+                add(it, it.relativeTo(pageDir).invariantSeparatorsPath)
+            }
+            val fault = File(File(ctx.cacheDir, "scan2svg"), "py_fault.txt")
+            if (fault.isFile && fault.length() > 0) add(fault, "py_fault.txt")
+            z.putNextEntry(java.util.zip.ZipEntry("app_info.txt"))
+            val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            z.write(("앱 ${pi.versionName}\n" +
+                "기기 ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n" +
+                "메모리 페이지 ${android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)} B\n").toByteArray())
+            z.closeEntry()
+        }
     }
 
     private fun renderPng(pdf: File, out: File, width: Int) {
