@@ -44,6 +44,10 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
 - **서명**: `app/scan2svg-prototype.jks`(저장소에 있음)로 debug·release 모두 서명한다. 이 키를 바꾸면 기기의 기존 앱 위에 설치되지 않는다.
 - **versionCode = buildNumber**. GitHub 빌드는 run 번호(지금 기기에는 0.1.14~0.1.18). 로컬 빌드는 항상 그보다 크게: 예 `-PbuildNumber=1000`부터 하나씩 올린다.
 - 에뮬레이터용은 `-Pabis=x86_64`, 계기 시험은 `assembleDebugAndroidTest` 후 `adb shell am instrument`.
+- **이 PC(2026-11-30 준비)**: 도구는 모두 `D:\AndroidBuild`(한글 없는 경로)에 있다. Git Bash에서 `source /d/AndroidBuild/env.sh` 하면
+  JDK 17·Gradle 8.7·SDK·adb·Python 3.10(`python3` 포함)이 PATH에 잡힌다. Python 3.10은 py 런처에 등록되지 않았으므로
+  gradle에 `-PbuildPython=$BUILD_PY`를 붙인다. 첫 빌드 약 13분.
+- `python dev/check_apk.py <apk>` — .so가 16KB 페이지 기기에서 돌 수 있는지 점검(ELF 정렬, APK 안 위치, Chaquopy .imy 안까지)
 
 ## 기기에서 확인
 
@@ -73,6 +77,9 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
   build-14는 설치됐었다. build-17부터 바뀐 것: 글꼴 대폭 추가(APK 168→184MB), `App`(PyApplication 상속) 매니페스트, WRITE_EXTERNAL_STORAGE(maxSdk 28)
 - build-13/14에서 **앱을 열 때마다 네이티브 오류(SIGSEGV)로 멈추는 고리**가 있었다(끝나지 않은 쪽을 자동 재변환 → 다시 멈춤). 원인 위치 미확인.
   build-14부터 두 번 멈춘 쪽은 재시도하지 않고, build-17부터 멈춤 기록 창(파이썬 위치·단계·라이브러리 이름)이 뜬다
+- 2026-11-30 점검: build-14·18 서명 키 같음, 매니페스트 차이는 권한 한 줄뿐 → APK 쪽 설치 거부 이유는 못 찾음(기기 오류 코드 필요).
+  .so 101개 중 25개가 4KB 정렬(Chaquopy libcrypto/libssl/libsqlite3, onnxruntime JNI, numpy, cv2, freetype) →
+  기기가 16KB 페이지면 SIGSEGV 후보. 로컬 빌드 1000(0.1.1000)을 사용자 개인 드라이브에 올려 설치 시험 중
 - 실제 문제지 사진에서 인식이 아직 많이 부족하다(기울인 수식 글자 A·B가 섞인 줄, 연필 손글씨, 본문 글꼴 미보유)
 - 변환이 느려짐: 글꼴 후보 181개, 에뮬레이터 한 쪽 약 90초
 

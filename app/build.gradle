@@ -55,6 +55,8 @@ def pin = { String name, String prop, String fallback ->
 chaquopy {
     defaultConfig {
         version((project.findProperty("pythonVersion") ?: "3.10").toString())
+        // 빌드하는 PC의 Python 3.10 위치를 직접 줄 때: -PbuildPython=D:/.../python.exe (없으면 py -3.10 등을 찾는다)
+        if (project.findProperty("buildPython")) buildPython(project.findProperty("buildPython").toString())
         pip {
             install pin("numpy", "numpyVersion", "1.23.3")
             install pin((project.findProperty("opencvPackage") ?: "opencv-python").toString(), "opencvVersion", "4.5.1.48")
