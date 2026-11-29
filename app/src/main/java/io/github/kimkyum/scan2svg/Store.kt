@@ -28,6 +28,7 @@ class Page(
     var heightPx: Int = 0,
     var seconds: Double = 0.0,
     var textLines: Int = 0,
+    var tries: Int = 0,                   // 변환을 시작했지만 끝을 보지 못한 횟수(변환 중 앱이 멈추면 늘어난다)
 ) {
     fun dir(doc: Doc) = File(doc.dir, id)
     fun src(doc: Doc) = File(dir(doc), "src.jpg")
@@ -41,7 +42,7 @@ class Page(
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("status", status).put("bg", bg).put("message", message)
-        .put("w", widthPx).put("h", heightPx).put("sec", seconds).put("lines", textLines)
+        .put("w", widthPx).put("h", heightPx).put("sec", seconds).put("lines", textLines).put("tries", tries)
 
     companion object {
         const val STATUS_QUEUED = "queued"
@@ -53,7 +54,7 @@ class Page(
 
         fun fromJson(o: JSONObject) = Page(
             o.getString("id"), o.optString("status", STATUS_QUEUED), o.optString("bg", BG_VECTOR),
-            o.optString("message"), o.optInt("w"), o.optInt("h"), o.optDouble("sec", 0.0), o.optInt("lines"),
+            o.optString("message"), o.optInt("w"), o.optInt("h"), o.optDouble("sec", 0.0), o.optInt("lines"), o.optInt("tries"),
         )
     }
 }

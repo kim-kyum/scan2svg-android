@@ -134,7 +134,7 @@ class PageView(ctx: Context) : View(ctx) {
         tile = null; tileMatrix = null
         val pdf = pdfFile; val scan = scanFile; val photo = photoFile
         val vw = max(width, 800)
-        renderPool.execute {
+        bg {
             if (pageChanged) closeRenderer()
             var bmp: Bitmap? = null
             var w = pageW
@@ -226,8 +226,20 @@ class PageView(ctx: Context) : View(ctx) {
 
     fun release() {
         loadToken++
-        renderPool.execute { closeRenderer() }
+        released = true
+        main.removeCallbacks(tileRunnable)
+        bg { closeRenderer() }
         renderPool.shutdown()
+    }
+
+    // 화면을 닫은 뒤(release) 늦게 도착한 그리기 요청이 앱을 멈추지 않게
+    @Volatile private var released = false
+    private fun bg(work: () -> Unit) {
+        if (released && renderPool.isShutdown) return
+        try {
+            renderPool.execute(work)
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+        }
     }
 
     // ───────────── 확대·이동 ─────────────
@@ -275,8 +287,8 @@ class PageView(ctx: Context) : View(ctx) {
         val token = loadToken
         val w = width; val h = height
         val pw = pageW
-        renderPool.execute {
-            val r = renderer ?: return@execute
+        bg {
+            val r = renderer ?: return@bg
             try {
                 r.openPage(0).use { pg ->
                     val k = pw / pg.width  // PDF 포인트 → 쪽 좌표
@@ -293,7 +305,7 @@ class PageView(ctx: Context) : View(ctx) {
                         } else t.recycle()
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 android.util.Log.w(Pipeline.TAG, "tile failed", e)
             }
         }

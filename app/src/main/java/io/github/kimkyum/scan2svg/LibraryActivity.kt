@@ -69,6 +69,7 @@ class LibraryActivity : Activity(), Engine.Listener {
         root.addView(list, Ui.lp(-1, 0, 1f))
         setContentView(root)
 
+        CrashLog.showIfAny(this)
         Engine.resume(this)
         handleShare(intent)
     }

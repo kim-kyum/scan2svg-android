@@ -118,6 +118,7 @@ object Pipeline {
  * 앱을 다시 열면 끝나지 않은 쪽을 이어서 변환한다.
  */
 object Engine {
+    private const val TAG = Pipeline.TAG
     interface Listener {
         fun onPageChanged(docId: String, pageId: String)
     }
@@ -141,15 +142,25 @@ object Engine {
         if (resumed) return
         resumed = true
         for (d in Store.all(ctx)) for (p in d.pages) {
-            if (p.status == Page.STATUS_QUEUED || p.status == Page.STATUS_RUNNING) enqueue(ctx, d, p)
+            if (p.status != Page.STATUS_QUEUED && p.status != Page.STATUS_RUNNING) continue
+            // 변환하다 앱이 두 번 멈춘 쪽은 다시 돌리지 않는다(열 때마다 다시 멈추는 일을 막는다)
+            if (p.tries >= 2) {
+                p.status = Page.STATUS_FAILED
+                p.message = "변환 중 앱이 멈춰 중단했습니다 — 쪽 메뉴의 '다시 변환'으로 다시 시도할 수 있습니다"
+                p.tries = 0
+                Store.save(d)
+                continue
+            }
+            enqueue(ctx, d, p, manual = false)
         }
     }
 
-    fun enqueue(ctx: Context, doc: Doc, page: Page) {
+    fun enqueue(ctx: Context, doc: Doc, page: Page, manual: Boolean = true) {
         val key = doc.id + "/" + page.id
         synchronized(queued) { if (!queued.add(key)) return }
         page.status = Page.STATUS_QUEUED
         page.message = "변환 대기 중"
+        if (manual) page.tries = 0
         Store.save(doc)
         notify(doc, page)
         val app = ctx.applicationContext
@@ -158,7 +169,9 @@ object Engine {
                 if (Store.get(app, doc.id)?.page(page.id) == null) return@execute  // 그 사이 지워짐
                 page.status = Page.STATUS_RUNNING
                 page.message = "변환 시작"
+                page.tries += 1
                 Store.save(doc)
+                CrashLog.context = "변환: ${doc.title} / 쪽 ${doc.pages.indexOf(page) + 1}"
                 notify(doc, page)
                 var last = 0L
                 val r = Pipeline.runPage(app, page.src(doc), page.dir(doc)) { msg ->
@@ -187,6 +200,8 @@ object Engine {
                 page.status = Page.STATUS_FAILED
                 page.message = "변환 실패: $e"
             } finally {
+                page.tries = 0
+                CrashLog.context = ""
                 synchronized(queued) { queued.remove(key) }
                 if (Store.get(app, doc.id)?.page(page.id) != null) Store.save(doc)
                 notify(doc, page)
@@ -198,8 +213,14 @@ object Engine {
     private val side = Executors.newSingleThreadExecutor()
     fun <T> background(work: () -> T, done: (T) -> Unit) {
         side.execute {
-            val r = work()
-            main.post { done(r) }
+            val r = try {
+                work()
+            } catch (e: Throwable) {  // 일하다 난 예외로 앱 전체가 멈추지 않게
+                Log.e(TAG, "background failed", e)
+                null
+            }
+            @Suppress("UNCHECKED_CAST")
+            if (r != null) main.post { try { done(r as T) } catch (e: Throwable) { Log.e(TAG, "background done failed", e) } }
         }
     }
 }
