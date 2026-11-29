@@ -1,0 +1,167 @@
+{
+ "page_w": 1654,
+ "texts": [
+  {
+   "text": "제12회 교내 과학 탐구 발표회",
+   "family": "Noto Sans CJK KR",
+   "weight": 900,
+   "style": "Black",
+   "size": 78,
+   "x": 160,
+   "baseline": 232
+  },
+  {
+   "text": "Annual Science Fair · Friday, 20 November",
+   "family": "Inter",
+   "weight": 500,
+   "style": "Medium",
+   "size": 36,
+   "x": 162,
+   "baseline": 305
+  },
+  {
+   "text": "발표 일정",
+   "family": "Noto Sans CJK KR",
+   "weight": 700,
+   "style": "Bold",
+   "size": 48,
+   "x": 110,
+   "baseline": 470
+  },
+  {
+   "text": "발표회는 본관 4층 시청각실에서 오후 2시부터 진행됩니다.",
+   "family": "Noto Serif CJK KR",
+   "weight": 400,
+   "style": "Regular",
+   "size": 37,
+   "x": 110,
+   "baseline": 570
+  },
+  {
+   "text": "참가 팀은 발표 자료를 11월 18일까지 담당 교사에게 제출해야 하며,",
+   "family": "Noto Serif CJK KR",
+   "weight": 400,
+   "style": "Regular",
+   "size": 37,
+   "x": 110,
+   "baseline": 632
+  },
+  {
+   "text": "발표 시간은 팀당 7분, 질의응답은 3분입니다.",
+   "family": "Noto Serif CJK KR",
+   "weight": 400,
+   "style": "Regular",
+   "size": 37,
+   "x": 110,
+   "baseline": 694
+  },
+  {
+   "text": "준비물 확인",
+   "family": "Noto Sans CJK KR",
+   "weight": 700,
+   "style": "Bold",
+   "size": 48,
+   "x": 110,
+   "baseline": 820
+  },
+  {
+   "text": "발표 자료(PDF) 제출",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "style": "Regular",
+   "size": 35,
+   "x": 172,
+   "baseline": 915
+  },
+  {
+   "text": "실험 노트 원본 지참",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "style": "Regular",
+   "size": 35,
+   "x": 172,
+   "baseline": 981
+  },
+  {
+   "text": "팀원 전원 참석 확인",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "style": "Regular",
+   "size": 35,
+   "x": 172,
+   "baseline": 1047
+  },
+  {
+   "text": "문의",
+   "family": "Noto Sans CJK KR",
+   "weight": 700,
+   "style": "Bold",
+   "size": 40,
+   "x": 940,
+   "baseline": 872
+  },
+  {
+   "text": "과학부 교무실 (내선 204)",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "style": "Regular",
+   "size": 33,
+   "x": 940,
+   "baseline": 935
+  },
+  {
+   "text": "Tel. 02-1234-5678",
+   "family": "Inter",
+   "weight": 400,
+   "style": "Regular",
+   "size": 32,
+   "x": 940,
+   "baseline": 1000
+  },
+  {
+   "text": "All teams should arrive fifteen minutes early.",
+   "family": "Liberation Serif",
+   "weight": 400,
+   "style": "Italic",
+   "size": 38,
+   "x": 110,
+   "baseline": 1170
+  },
+  {
+   "text": "Questions? Email the committee at fair@school.example",
+   "family": "Liberation Sans",
+   "weight": 400,
+   "style": "Regular",
+   "size": 32,
+   "x": 110,
+   "baseline": 1228
+  },
+  {
+   "text": "그림 1. 작년 발표회 현장",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "style": "Regular",
+   "size": 28,
+   "x": 1010,
+   "baseline": 2062
+  },
+  {
+   "text": "※ 일정은 학교 사정에 따라 변경될 수 있습니다.",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "style": "Regular",
+   "size": 27,
+   "x": 110,
+   "baseline": 2200
+  },
+  {
+   "text": "- 1 -",
+   "family": "DejaVu Sans",
+   "weight": 400,
+   "style": "Book",
+   "size": 26,
+   "x": 790,
+   "baseline": 2262
+  }
+ ]
+}

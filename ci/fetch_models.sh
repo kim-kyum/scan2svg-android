@@ -12,7 +12,7 @@ for f in config.json generation_config.json preprocessor_config.json tokenizer.j
   get pix2text-mfr/resolve/main/$f $f
 done
 curl -fsSL --retry 3 -o "$D/STIXTwoMath-Regular.ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/stixtwomath/STIXTwoMath-Regular.ttf" || echo "FAIL stix"
-python3 - "$D" <<'PY'
+$(command -v python3 || command -v python) - "$D" <<'PY'
 import sys, os
 from onnxruntime.quantization import quantize_dynamic, QuantType
 d = sys.argv[1]

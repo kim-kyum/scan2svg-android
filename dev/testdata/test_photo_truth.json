@@ -1,0 +1,158 @@
+{
+ "texts": [
+  {
+   "text": "과학 동아리 신입 부원 모집",
+   "family": "Noto Serif CJK KR",
+   "weight": 700,
+   "size": 96,
+   "x": 130,
+   "baseline": 230
+  },
+  {
+   "text": "Science Club Recruitment 2026",
+   "family": "Poppins",
+   "weight": 500,
+   "size": 46,
+   "x": 130,
+   "baseline": 320
+  },
+  {
+   "text": "우리 동아리는 매주 목요일 방과 후에 물리 실험실에서 모입니다.",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "size": 42,
+   "x": 170,
+   "baseline": 520
+  },
+  {
+   "text": "천체 관측, 데이터 분석, 간단한 실험을 함께 진행합니다.",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "size": 42,
+   "x": 170,
+   "baseline": 598
+  },
+  {
+   "text": "관심 있는 학생은 누구나 지원할 수 있습니다.",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "size": 42,
+   "x": 170,
+   "baseline": 676
+  },
+  {
+   "text": "We meet every Thursday after school in the physics lab.",
+   "family": "Lora",
+   "weight": 400,
+   "size": 40,
+   "x": 130,
+   "baseline": 830
+  },
+  {
+   "text": "Bring your curiosity, a notebook, and a sharp pencil.",
+   "family": "Lora",
+   "weight": 400,
+   "size": 40,
+   "x": 130,
+   "baseline": 892
+  },
+  {
+   "text": "활동",
+   "family": "Noto Sans CJK KR",
+   "weight": 700,
+   "size": 38,
+   "x": 166,
+   "baseline": 1016
+  },
+  {
+   "text": "요일",
+   "family": "Noto Sans CJK KR",
+   "weight": 700,
+   "size": 38,
+   "x": 630,
+   "baseline": 1016
+  },
+  {
+   "text": "장소",
+   "family": "Noto Sans CJK KR",
+   "weight": 700,
+   "size": 38,
+   "x": 1095,
+   "baseline": 1016
+  },
+  {
+   "text": "천체 관측",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "size": 38,
+   "x": 166,
+   "baseline": 1116
+  },
+  {
+   "text": "목요일",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "size": 38,
+   "x": 630,
+   "baseline": 1116
+  },
+  {
+   "text": "학교 옥상",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "size": 38,
+   "x": 1095,
+   "baseline": 1116
+  },
+  {
+   "text": "데이터 분석",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "size": 38,
+   "x": 166,
+   "baseline": 1216
+  },
+  {
+   "text": "화요일",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "size": 38,
+   "x": 630,
+   "baseline": 1216
+  },
+  {
+   "text": "컴퓨터실",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "size": 38,
+   "x": 1095,
+   "baseline": 1216
+  },
+  {
+   "text": "문의: 2학년 3반 교실 앞 게시판",
+   "family": "Noto Sans CJK KR",
+   "weight": 400,
+   "size": 40,
+   "x": 174,
+   "baseline": 1402
+  },
+  {
+   "text": "python scan2svg.py photo.jpg -o result.svg",
+   "family": "DejaVu Sans Mono",
+   "weight": 400,
+   "size": 30,
+   "x": 130,
+   "baseline": 2210
+  }
+ ],
+ "shapes": [
+  "가로선 1개",
+  "테두리 사각형 1개",
+  "3x3 표",
+  "연노랑 둥근 사각형(채움)",
+  "테두리 원",
+  "빨간 채움 원",
+  "일러스트: 혜성(노랑+외곽선), 행성(하늘색+외곽선)",
+  "사진 조각(벡터화 불가 → 이미지로 유지)"
+ ]
+}

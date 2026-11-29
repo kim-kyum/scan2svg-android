@@ -1,0 +1,85 @@
+# scan2svg-android — 작업 안내 (Claude Code용)
+
+찍은 문서 사진을 **편집 가능한 요소**로 다시 그리는 안드로이드 앱. 글자는 글꼴·크기·색이 붙은 진짜 글자, 수식은 LaTeX, 상자·선·원은 도형,
+손그림은 베지어 곡선, 벡터로 못 바꾸는 사진만 이미지. 원리는 **render-and-compare**: OCR 글을 후보 글꼴로 그려 스캔 잉크와 겹쳐 보고(soft Dice),
+잘 겹치지 않으면 바꾸지 않고 원래 모양(윤곽)으로 둔다. 사용자: 겸(한국어로 대화). 기기: 갤럭시 탭 S11 (SM-X730, Android 16).
+
+## 구조
+
+- `app/src/main/python/` — 변환 엔진(Chaquopy, Python 3.10). **여기가 원본**이다.
+  - `scan2svg.py` 변환 전체: `prepare()`(용지 찾기·펴기·조명 보정) → `process()`(팔레트, 선 추출, 빈칸 손글씨 분리, 글자 줄 찾기, OCR,
+    글꼴 대입 LineFit, 다시 읽기, 문맥 검사, 기본 글꼴 대체, 문서 틀 맞추기 `regularize_layout`, 도형·그림, SVG/미리보기)
+  - `edit.py` 편집: `assign_ids`, `elements.json`(앱이 읽는 요소 목록: id·bbox·글자별 x범위 등), `apply_edits(page_dir, ops, faces)`
+    (원본 `elements.pkl`에 작업 목록을 처음부터 다시 적용 → result.svg·page.pdf·elements.json 갱신). 범위 작업은 글자 줄을 `id:a` 조각으로 나눈다
+  - `korean_lm.py` + `ko_lex.txt.gz` 문맥 검사용 한국어 사전(hunspell-dict-ko 품사 + FrequencyWords 빈도, `ko_lex_LICENSE.txt`)
+  - `android_main.py` 앱 진입점: `run_page`(1단계 스캔을 먼저 내고 `bridge.scanReady` → 2단계 재구성), `apply_edits`, `font_families`,
+    `export_pdf`, faulthandler로 멈춘 위치를 `cacheDir/scan2svg/py_fault.txt`에 남김
+  - `svg2pdf.py`(PDF, 글꼴 넣은 진짜 글자), `math_ocr.py`(Pix2Text MFD/MFR ONNX, ziamath로 다시 그림)
+- `app/src/main/java/io/github/kimkyum/scan2svg/` — 코틀린 UI
+  - `LibraryActivity`(문서함), `DocActivity`(쪽 보기·도구 막대·쪽 띠 아래/왼쪽/오른쪽 붙이기·진행 알림), `PageView`(확대, 모드 VECTOR/SCAN/PHOTO,
+    도구 PEN/HL/ERASER/LASSO/SELECT, S펜·손바닥 무시), `Ink`, `Editor`(고르기·고치기 → edits.json → apply_edits), `Saver`(문서/Scan2SVG에 저장),
+    `Settings`/`SettingsDialog`, `Pipeline`(Python 다리 + `Engine` 변환 대기열·진행도·두 번 멈춘 쪽 재시도 막기), `App`/`CrashLog`(멈춤 기록), `Ort`, `Ocr`(ML Kit 한국어)
+  - 아이콘: `res/drawable/ic_*.xml` = google/material-design-icons의 Material Symbols(outlined) 벡터. 옮길 때 `android:tint` 속성만 지운다
+- `ci/` — 빌드 준비 스크립트: `pick_wheels.py`(Chaquopy 휠 버전 고르기 → gradle -P 인자), `fetch_fonts.sh` + `fonts.txt` + `make_static_fonts.py`
+  (google/fonts·각 글꼴 GitHub·DejaVu zip에서 받아 KS 2350자로 줄이고 굵기별 고정 글꼴로 → `app/src/main/assets/fonts/`, 저장소에는 안 넣음),
+  `app_models.sh`/`fetch_models.sh`(수식 모델 → `assets/models/`), `build_lexicon.py`
+- `dev/` — 로컬 시험: `regress.sh`(합성 사진 2장, 정답 비교), `sim_device.sh`(앱 글꼴만·단순 조판으로 기기 흉내), `tests/`, `testdata/`
+- `.github/workflows/` — `build.yml`(arm64 APK → Releases `build-N`, x86_64 에뮬레이터 계기 시험 `PipelineTest.kt` → `ci-test` 가지),
+  `math.yml`. cancel-in-progress라 빌드 중 푸시하면 앞 빌드가 취소된다
+
+## 빌드 (윈도우 PC)
+
+준비: JDK 17, Android SDK(platform 34, build-tools), Git for Windows(Git Bash), **Python 3.10**(Chaquopy가 빌드 때 같은 버전을 찾는다: `py -3.10`),
+Gradle 8.7(저장소에 gradlew 없음 — 설치하거나 `gradle wrapper --gradle-version 8.7`로 만들어 쓴다). `local.properties`에 `sdk.dir=...`.
+
+```bash
+# Git Bash, 저장소 맨 위에서
+python ci/pick_wheels.py arm64_v8a,x86_64 > wheels.txt      # 예: -PpythonVersion=3.10 -PnumpyVersion=1.26.2 ...
+bash ci/fetch_fonts.sh                                      # 글꼴(처음 한 번, 몇 분)
+bash ci/app_models.sh                                       # 수식 모델(처음 한 번)
+gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
+# → app/build/outputs/apk/debug/app-debug.apk
+```
+
+- **서명**: `app/scan2svg-prototype.jks`(저장소에 있음)로 debug·release 모두 서명한다. 이 키를 바꾸면 기기의 기존 앱 위에 설치되지 않는다.
+- **versionCode = buildNumber**. GitHub 빌드는 run 번호(지금 기기에는 0.1.14~0.1.18). 로컬 빌드는 항상 그보다 크게: 예 `-PbuildNumber=1000`부터 하나씩 올린다.
+- 에뮬레이터용은 `-Pabis=x86_64`, 계기 시험은 `assembleDebugAndroidTest` 후 `adb shell am instrument`.
+
+## 기기에서 확인
+
+- 태블릿: 개발자 옵션 → 무선 디버깅(또는 USB 디버깅). `adb pair`/`adb connect`.
+- 설치: `adb install -r app-debug.apk` (실패하면 `INSTALL_FAILED_...` 원인이 나온다). **`adb uninstall` 금지** — 문서함·필기가 앱 안에 있어 지워진다.
+  꼭 지워야 하면 먼저 백업: 앱이 debuggable이라 `adb exec-out run-as io.github.kimkyum.scan2svg tar cf - files > backup.tar`
+- 로그: `adb logcat -s scan2svg:* AndroidRuntime:E DEBUG:* libc:*` (태그 `Pipeline.TAG`=scan2svg), 네이티브 멈춤은 `adb logcat -b crash`
+- 쪽 결과 꺼내기: `adb exec-out run-as io.github.kimkyum.scan2svg tar cf - files/docs/<문서id>/<쪽id> > page.tar`
+  (result.svg, result_report.json, elements.json, edits.json, result_scan.jpg, page.pdf, ink.json)
+
+## 로컬 파이썬 시험
+
+- `bash dev/regress.sh` — 기대(2026-11-29 기준): test_photo 18/18(normal·basic), test2_photo 17/18(normal)·16/18(basic). Tesseract(kor) + playwright chromium 필요
+- `SIM_FONTS=app/src/main/assets/fonts python dev/tests/sim_android.py 사진.jpg 출력폴더` — 기기 흉내(단, OCR은 Tesseract라 기기의 ML Kit와 결과가 다르다)
+- 고친 뒤에는 회귀 시험을 돌리고, 가능하면 기기에서 같은 사진으로 확인한다
+
+## 지켜 온 것
+
+- 커밋 메시지·주석·UI 문구는 한국어(쉬운 말). 사용자에게 보내는 설명도 한국어
+- 잘 겹치지 않는 것은 억지로 바꾸지 않는다(원래 모양 유지) — 정확도보다 "틀린 글자로 바꿔 넣기"를 더 경계
+- 글꼴·사전 등 넣는 자료는 라이선스 확인(OFL/Apache/UFL, 사전은 GPL·CC BY-SA) 후 라이선스 문서를 함께 넣는다
+- 앱 데이터(문서함)를 잃게 하는 일은 사용자에게 먼저 묻는다
+
+## 지금 상태 (2026-11-30)
+
+- 최신 GitHub 빌드 build-18(0.1.18)이 **태블릿에 "앱이 설치되지 않음"으로 설치되지 않는다**. APK 자체는 멀쩡함(압축·서명·정렬·versionCode 확인).
+  build-14는 설치됐었다. build-17부터 바뀐 것: 글꼴 대폭 추가(APK 168→184MB), `App`(PyApplication 상속) 매니페스트, WRITE_EXTERNAL_STORAGE(maxSdk 28)
+- build-13/14에서 **앱을 열 때마다 네이티브 오류(SIGSEGV)로 멈추는 고리**가 있었다(끝나지 않은 쪽을 자동 재변환 → 다시 멈춤). 원인 위치 미확인.
+  build-14부터 두 번 멈춘 쪽은 재시도하지 않고, build-17부터 멈춤 기록 창(파이썬 위치·단계·라이브러리 이름)이 뜬다
+- 실제 문제지 사진에서 인식이 아직 많이 부족하다(기울인 수식 글자 A·B가 섞인 줄, 연필 손글씨, 본문 글꼴 미보유)
+- 변환이 느려짐: 글꼴 후보 181개, 에뮬레이터 한 쪽 약 90초
+
+## 다음 할 일 (우선순위)
+
+1. build-18 설치 실패 원인 찾기(`adb install`의 정확한 오류) → 고치기
+2. 네이티브 멈춤 원인(`adb logcat -b crash`, py_fault.txt) → 고치기
+3. 사용자의 실제 문서로 기기에서 인식 개선 반복(ML Kit 결과 기준)
+4. 진짜 .docx 내보내기(문단·들여쓰기·표 — 사용자가 "워드 문서를 PDF로 바꾼 것 같은" 결과를 원함)
+5. 휘거나 접힌 종이 펴기, 한 줄 안의 한글·로마자·수식 섞임, 속도(글꼴 후보 줄이기), 변환을 포그라운드 서비스로

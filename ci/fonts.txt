@@ -104,12 +104,12 @@ ofl/barlow/Barlow-Regular.ttf
 ofl/barlow/Barlow-Bold.ttf
 ufl/ubuntu/Ubuntu-Regular.ttf
 ufl/ubuntu/Ubuntu-Bold.ttf
-sys:/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
-sys:/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
-sys:/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf
+zip:https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip!dejavu-fonts-ttf-2.37/ttf/DejaVuSans.ttf
+zip:https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip!dejavu-fonts-ttf-2.37/ttf/DejaVuSans-Bold.ttf
+zip:https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip!dejavu-fonts-ttf-2.37/ttf/DejaVuSerif.ttf
 # ── 고정폭(코드·명령줄)
-sys:/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf
-sys:/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf
+zip:https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip!dejavu-fonts-ttf-2.37/ttf/DejaVuSansMono.ttf
+zip:https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip!dejavu-fonts-ttf-2.37/ttf/DejaVuSansMono-Bold.ttf
 ofl/notosansmono/NotoSansMono[wdth,wght].ttf | Noto Sans Mono | 400,700
 ofl/robotomono/RobotoMono[wght].ttf | Roboto Mono | 400,700
 ofl/sourcecodepro/SourceCodePro[wght].ttf | Source Code Pro | 400,700

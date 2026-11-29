@@ -31,6 +31,22 @@ KEEP = [(0x20, 0x7E), (0xA0, 0x24F), (0x2B0, 0x2FF), (0x300, 0x36F), (0x370, 0x3
 
 def fetch(path, src):
     """path: google/fonts 안의 경로, 'gh:소유자/저장소/가지/경로'(다른 GitHub 저장소), 'sys:/절대경로'(빌드 기계의 글꼴)"""
+    if path.startswith("zip:"):  # zip:<주소>!<안의 경로> — 릴리스 zip 안의 글꼴(받은 zip은 fonts-src/에 남겨 둔다)
+        url, member = path[4:].split("!", 1)
+        try:
+            import zipfile, io, hashlib
+            cache = os.path.join("fonts-src", hashlib.md5(url.encode()).hexdigest()[:12] + ".zip")
+            if not os.path.exists(cache):
+                os.makedirs("fonts-src", exist_ok=True)
+                with open(cache, "wb") as f:
+                    f.write(_get(url))
+            with zipfile.ZipFile(cache) as z:
+                return z.read(member)
+        except Exception:
+            # 받지 못하면 리눅스 시스템 글꼴(fonts-dejavu-core)에서
+            alt = "/usr/share/fonts/truetype/dejavu/" + os.path.basename(member)
+            with open(alt, "rb") as f:
+                return f.read()
     if path.startswith("sys:"):
         with open(path[4:], "rb") as f:
             return f.read()
@@ -61,14 +77,18 @@ def _lic_key(path):
         return "gh:" + "/".join(path[3:].split("/")[:3])
     if path.startswith("sys:"):
         return "sys:" + os.path.dirname(path[4:])
+    if path.startswith("zip:"):
+        return "zip:" + path[4:].split("!", 1)[0]
     return os.path.dirname(path)
 
 
+DEJAVU = "https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip"
 LICENSE_FILES = {
     "gh:orioncactus/pretendard/main": ["gh:orioncactus/pretendard/main/LICENSE"],
     "gh:sun-typeface/SUIT/main": ["gh:sun-typeface/SUIT/main/LICENSE", "gh:sun-typeface/SUIT/main/OFL.txt"],
     "gh:spoqa/spoqa-han-sans/main": ["gh:spoqa/spoqa-han-sans/main/LICENSE"],
     "sys:/usr/share/fonts/truetype/dejavu": ["sys:/usr/share/doc/fonts-dejavu-core/copyright"],
+    "zip:" + DEJAVU: ["zip:" + DEJAVU + "!dejavu-fonts-ttf-2.37/LICENSE", "sys:/usr/share/doc/fonts-dejavu-core/copyright"],
 }
 
 

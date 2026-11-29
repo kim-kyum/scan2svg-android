@@ -3,10 +3,10 @@
 D=app/src/main/assets/fonts
 mkdir -p "$D"
 rm -f "$D"/*
-# DejaVu(고정폭 포함)는 빌드 기계의 시스템 글꼴에서 가져온다
-[ -f /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf ] || (sudo apt-get install -y -q fonts-dejavu-core >/dev/null 2>&1 || echo "FAIL apt fonts-dejavu-core")
-python3 -m pip install -q fonttools || echo "FAIL pip install fonttools"
-python3 ci/make_static_fonts.py ci/fonts.txt "$D"
+# (윈도우에서는 Git Bash로: bash ci/fetch_fonts.sh — 파이썬은 python3 또는 python)
+PY=$(command -v python3 || command -v python)
+"$PY" -m pip install -q fonttools || echo "FAIL pip install fonttools"
+"$PY" ci/make_static_fonts.py ci/fonts.txt "$D"
 ls "$D" | wc -l
 du -sh "$D"
 exit 0
