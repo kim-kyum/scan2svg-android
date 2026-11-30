@@ -104,11 +104,13 @@ def cursive(t0, s0, s1, seed, h=0.036, w=W_FINE - 0.05):
     if len(piece) > 2: st.append(piece)
     for p in st: add(curve(p), None, SCRIPT, w, closed=False)
 # 제목 줄은 굵게, 아래 줄들은 가늘게. 마지막 줄은 펜 끝에서 끝난다.
-cursive(0.80, 0.17, 0.50, 7, h=0.05, w=W_IN - 0.1)
-cursive(0.63, 0.17, 0.86, 1)
-cursive(0.48, 0.17, 0.80, 2)
+# 글줄을 종이 위쪽으로 올려(= 펜에 대해 종이를 내린 것) 종이 윗변이 펜의 클립이 아닌 아래쪽과 겹치게 한다.
+TIP_T = 0.35
+cursive(0.86, 0.17, 0.50, 7, h=0.05, w=W_IN - 0.1)
+cursive(TIP_T + 0.28, 0.17, 0.86, 1)
+cursive(TIP_T + 0.14, 0.17, 0.80, 2)
 TIP_S = 0.56
-cursive(0.33, 0.17, TIP_S, 3)
+cursive(TIP_T, 0.17, TIP_S, 3)
 
 # 말린 조각(종이 위에 얹힘): 그림자 → 조각 → 빗금
 add([p + np.array([-1.2, 1.4]) for p in flap], SHADOW, None, 0, mono=False)
@@ -119,68 +121,70 @@ for a in (0.10, 0.2, 0.3, 0.42):                      # 접힌 자리 가까이 
     m = 0.08
     add([p + (q - p) * m, q + (p - q) * m], None, INK, W_FINE * (1.15 - a), closed=False, mono=False)
 
-# ================= 만년필 =================
-tip = F(TIP_S, 0.33)
-d = np.array([0.52, -1.0]); d /= np.linalg.norm(d)   # 예전보다 더 눕힘
+# ================= 샤프(끝이 뾰족한 샤프펜슬) =================
+tip = F(TIP_S, TIP_T)
+d = np.array([0.52, -1.0]); d /= np.linalg.norm(d)
 n = np.array([-d[1], d[0]])
 def at(s, w): return tip + s * d + w * n
 def band(s0, s1, h0, h1=None):
     h1 = h0 if h1 is None else h1
     return [at(s0, h0), at(s1, h1), at(s1, -h1), at(s0, -h0)]
-HW = 1.3                      # 몸통 반폭(아주 가늘게 — 흑백판에서 펜이 가는 선처럼 보이게)
-L_NIB = 8.5
-PW = W_FINE                   # 펜 테두리(가늘게: 흑백판에선 테두리도 굵기에 더해진다)
-# 그림자(왼쪽 위 빛 → 오른쪽 아래로)
-sh = [at(0.8, 0), at(L_NIB, HW), at(43, HW), at(43, -HW), at(L_NIB, -HW)]
-add([p + np.array([3.0, 1.0]) for p in sh], SHADOW, None, 0, mono=False)
-
-NIB_W = HW * 1.12
-def nib_h(s):
-    if s <= 5.6: return NIB_W * math.sin(s / 5.6 * math.pi / 2) ** 1.2
-    return NIB_W - (NIB_W - HW * 0.82) * ((s - 5.6) / (L_NIB - 5.6)) ** 1.4
-# 흑백판에서만: 펜 둘레에 흰 틈(옛 인쇄물처럼 펜이 글씨 줄과 붙어 보이지 않게)
-halo = [at(0, 0), at(3, nib_h(3)), at(5.6, NIB_W), at(L_NIB, HW), at(40.4, HW)]
-for k in range(1, 12):
-    a = math.pi * k / 12
-    halo.append(tip + 40.4 * d + HW * (math.cos(a) * n + math.sin(a) * d))
-halo += [at(40.4, -HW), at(L_NIB, -HW), at(5.6, -NIB_W), at(3, -nib_h(3))]
-add(halo, None, "HALO", 1.5, mono="halo")
-ss = np.linspace(0, L_NIB, 30)
-add([at(s, nib_h(s)) for s in ss] + [at(s, -nib_h(s)) for s in ss[::-1]], BRASS, sw=PW)
-add([at(0.7, 0), at(4.8, 0)], None, INK, 0.3, closed=False, mono=False)              # 가운데 틈
-add(circle_pts(at(5.3, 0), 0.32, 12), INK, None, 0, mono=False)                       # 숨구멍
-add([at(1.8, 0.35), at(4.4, 0.8)], None, BRASS_HI, 0.3, closed=False, mono=False)
-# 손잡이 → 몸통 → 끝
-add(band(L_NIB, 14.0, HW * 0.82, HW * 0.95), BODY, sw=PW)
-add(band(15.6, 36.0, HW), BODY, sw=PW)
-END0, END1 = 37.6, 40.4
-top = [at(END0, HW), at(END1, HW)]
-for k in range(1, 16):
-    a = math.pi * k / 16
-    top.append(tip + END1 * d + HW * (math.cos(a) * n + math.sin(a) * d))
-top += [at(END1, -HW), at(END0, -HW)]
-add(top, BODY, sw=PW)
-add([at(17.0, -HW * 0.45), at(34.8, -HW * 0.45)], None, BODY_HI, 0.35, closed=False, mono=False)  # 광택
-BW_ = HW * 1.12
-add(band(13.8, 15.8, BW_), BRASS, INK, 0.3)
-add(band(35.8, 37.8, BW_), BRASS, INK, 0.3)
-add(circle_pts(at(END1 + HW + 0.35, 0), 0.45, 12), BRASS, INK, 0.3)                 # 꼭지 장식
-clip = [at(24.0, HW), at(36.6, HW), at(37.4, HW + 0.55), at(25.2, HW + 0.65), at(24.0, HW + 0.65)]
+HW = 1.3                      # 몸통 반폭(가늘게)
+PW = W_FINE                   # 테두리(가늘게: 흑백판에선 테두리도 굵기에 더해진다)
+LEAD, SLEEVE, CONE, GRIP, BAR, CAP, BTN = 1.6, 5.0, 10.0, 18.0, 35.6, 38.2, 41.0
+CAP_IN = 39.5                 # 끝을 비스듬히 깎은 곳(각진 끝)
+# 몸통 윤곽(뾰족한 끝 → 몸통 → 각진 끝): 흰 틈·그림자에 같이 쓴다
+outline_half = [(0, 0.04), (LEAD, 0.14), (LEAD, 0.3), (SLEEVE, 0.3), (SLEEVE, 0.5), (CONE, HW * 0.95),
+                (GRIP, HW), (BAR, HW), (CAP, HW), (CAP_IN, HW * 0.55), (CAP_IN, HW * 0.45), (BTN - 0.5, HW * 0.45), (BTN, HW * 0.25)]
+silhouette = [at(s, w) for s, w in outline_half] + [at(s, -w) for s, w in outline_half[::-1]]
+add([p + np.array([3.0, 1.0]) for p in silhouette], SHADOW, None, 0, mono=False)     # 그림자(색판)
+# 흑백판에서만: 둘레에 아주 가는 흰 틈(종이 테두리·글씨 줄과 붙어 보이지 않을 만큼만)
+add(silhouette, None, "HALO", 0.75, mono="halo")
+# 심 → 슬리브 → 원뿔 → 손잡이 → 몸통 → 각진 끝 → 노크 단추
+add(band(0.0, LEAD, 0.04, 0.14), INK, INK, 0.12)
+add(band(LEAD, SLEEVE, 0.3), BRASS, sw=0.15)
+add(band(SLEEVE, CONE, 0.5, HW * 0.95), BRASS, sw=0.3)
+add(band(CONE, GRIP, HW * 0.95, HW), BODY, sw=PW)
+for s in np.arange(CONE + 1.2, GRIP - 0.6, 1.1):                                      # 손잡이 홈(색판)
+    add([at(s, HW * 0.97), at(s, -HW * 0.97)], None, BODY_HI, 0.25, closed=False, mono=False)
+add(band(GRIP, BAR, HW), BODY, sw=PW)
+add([at(GRIP + 1.2, -HW * 0.45), at(BAR - 1.0, -HW * 0.45)], None, BODY_HI, 0.35, closed=False, mono=False)  # 광택
+add([at(BAR, HW), at(CAP, HW), at(CAP_IN, HW * 0.55), at(CAP_IN, -HW * 0.55), at(CAP, -HW), at(BAR, -HW)], BRASS, sw=0.3)
+add([at(CAP_IN, HW * 0.45), at(BTN - 0.5, HW * 0.45), at(BTN, HW * 0.25), at(BTN, -HW * 0.25), at(BTN - 0.5, -HW * 0.45),
+     at(CAP_IN, -HW * 0.45)], BODY, sw=0.25)
+# 클립: 끝 쪽(각진 끝 바로 아래)에서 내려오는 가는 판, 아래 끝은 비스듬히
+CLIP0 = 28.0
+clip = [at(CLIP0 + 0.8, HW), at(CAP - 0.3, HW), at(CAP - 0.3, HW + 0.62), at(CLIP0 + 0.4, HW + 0.62), at(CLIP0, HW + 0.3)]
 add(clip, BRASS, INK, 0.3)
-add(circle_pts(at(24.5, HW + 0.4), 0.55, 12), BRASS, INK, 0.3)
-# ---- 전체를 아이콘 안전 영역 안쪽에 넉넉히 맞춤 ----
-# 안드로이드가 늘 보여 주는 건 가운데 지름 66(반지름 33)뿐이고, 갤럭시 홈 화면은 그보다 더 잘라 낼 때가 있다
-# (1013에서 종이 귀퉁이가 삐져나감) → 그림 전체를 감싸는 가장 작은 원을 반지름 R_FIT으로, 가운데에.
-R_FIT = 28.5
-main = np.vstack([s["pts"] for s in shapes]).astype(np.float32)
-(cx, cy), R = cv2.minEnclosingCircle(main)
-k = R_FIT / R
+# 흑백판에서만: 부분 사이 가는 흰 줄(검은 덩어리여도 샤프로 읽히게 — 원뿔/손잡이, 손잡이 홈, 몸통/끝, 클립 틈)
+def bw_line(pts, w=0.32): add(pts, None, "HALO", w, closed=False, mono="halo")
+bw_line([at(CONE, HW * 0.8), at(CONE, -HW * 0.8)])
+for s in np.arange(CONE + 1.6, GRIP - 0.8, 1.5):
+    bw_line([at(s, HW * 0.55), at(s, -HW * 0.55)], 0.22)
+bw_line([at(GRIP, HW * 0.8), at(GRIP, -HW * 0.8)])
+bw_line([at(BAR, HW * 0.8), at(BAR, -HW * 0.8)])
+bw_line([at(CAP_IN, HW * 0.4), at(CAP_IN, -HW * 0.4)], 0.22)
+bw_line([at(CLIP0 + 0.9, HW + 0.18), at(CAP - 0.9, HW + 0.18)], 0.22)
+
+# 종이 윗변이 펜과 겹치는 곳(펜 끝에서 얼마나): 클립과 겹치지 않는지 확인용
+pp = np.array(paper, np.float32)
+cross = next(s for s in np.arange(0, 45, 0.1) if cv2.pointPolygonTest(pp, tuple(map(float, at(s, 0))), False) < 0)
+print(f"paper edge crosses pen at s={cross:.1f} (clip starts {CLIP0})")
+
+# ---- 전체를 네모난(둥근 사각형) 아이콘에 꽉 차게 ----
+# 갤럭시 홈 화면의 둥근 사각형(가운데 72dp, 모서리가 둥근 사각형 ≈ |x|^4+|y|^4 ≤ 36^4) 안에 들어가되
+# 가장자리에서 조금 띄운다(1013처럼 모서리에서 잘리지 않게).
+SQ_FIT = 32.5
+main = np.vstack([s["pts"] for s in shapes])
+c = (main.min(0) + main.max(0)) / 2
+rel = main - c
+M = np.max((np.abs(rel[:, 0]) ** 4 + np.abs(rel[:, 1]) ** 4) ** 0.25)
+k = SQ_FIT / M
 for s in shapes:
-    s["pts"] = (s["pts"] - np.array([cx, cy])) * k + np.array([54.0, 54.0])
-    s["sw"] *= 0.94          # 선 굵기는 그림 크기와 상관없이 1013과 같게(작게 줄여도 선이 흐려지지 않게)
+    s["pts"] = (s["pts"] - c) * k + np.array([54.0, 54.0])
+    s["sw"] *= min(k, 1.0)
 shapes.insert(0, dict(fill=None, stroke=RING, sw=0.6, pts=np.array(circle_pts((54, 54), 35.4, 96)), closed=True, mono=False))
 print(f"scale {k:.3f}")
-
 # ---- 벡터 XML ----
 def pd(pts, closed):
     return "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in pts) + ("Z" if closed else "")
@@ -200,7 +204,7 @@ def vector(include_bg, mono=False, bw=False):
         s.append(f'    <path android:fillColor="{BW_BG if bw else BG}" android:pathData="M0,0h108v108h-108z" />')
     for sh in shapes:
         if sh["mono"] == "halo":
-            if bw: s.append(f'    <path android:strokeColor="{BW_BG}" android:strokeWidth="{sh["sw"]:.2f}" android:strokeLineJoin="round" android:pathData="{pd(sh["pts"], True)}" />')
+            if bw: s.append(f'    <path android:strokeColor="{BW_BG}" android:strokeWidth="{sh["sw"]:.2f}" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="{pd(sh["pts"], sh["closed"])}" />')
             continue
         if one and not sh["mono"]: continue
         a = []
@@ -240,7 +244,7 @@ def render(mono=False):     # mono=True: 흑백판(기본 아이콘)
     img = np.zeros((Z, Z, 3), np.uint8); img[:] = hexc(BW_BG if mono else BG)
     for sh in shapes:
         if sh["mono"] == "halo":
-            if mono: cv2.polylines(img, [ip(sh["pts"])], True, hexc(BW_BG), int(round(sh["sw"] * SC)), cv2.LINE_AA, shift=4)
+            if mono: cv2.polylines(img, [ip(sh["pts"])], sh["closed"], hexc(BW_BG), max(1, int(round(sh["sw"] * SC))), cv2.LINE_AA, shift=4)
             continue
         if mono and not sh["mono"]: continue
         if sh["fill"] and not (mono and sh["mono"] == "line"):
