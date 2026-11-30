@@ -127,42 +127,47 @@ def at(s, w): return tip + s * d + w * n
 def band(s0, s1, h0, h1=None):
     h1 = h0 if h1 is None else h1
     return [at(s0, h0), at(s1, h1), at(s1, -h1), at(s0, -h0)]
-HW = 2.45                     # 몸통 반폭(가늘게)
-L_NIB = 9.5
+HW = 1.3                      # 몸통 반폭(아주 가늘게 — 흑백판에서 펜이 가는 선처럼 보이게)
+L_NIB = 8.5
+PW = W_FINE                   # 펜 테두리(가늘게: 흑백판에선 테두리도 굵기에 더해진다)
 # 그림자(왼쪽 위 빛 → 오른쪽 아래로)
 sh = [at(0.8, 0), at(L_NIB, HW), at(43, HW), at(43, -HW), at(L_NIB, -HW)]
-add([p + np.array([3.4, 1.2]) for p in sh], SHADOW, None, 0, mono=False)
+add([p + np.array([3.0, 1.0]) for p in sh], SHADOW, None, 0, mono=False)
 
+NIB_W = HW * 1.12
 def nib_h(s):
-    if s <= 6.2: return 2.55 * math.sin(s / 6.2 * math.pi / 2) ** 1.2
-    return 2.55 - (2.55 - 1.95) * ((s - 6.2) / (L_NIB - 6.2)) ** 1.4
+    if s <= 5.6: return NIB_W * math.sin(s / 5.6 * math.pi / 2) ** 1.2
+    return NIB_W - (NIB_W - HW * 0.82) * ((s - 5.6) / (L_NIB - 5.6)) ** 1.4
+# 흑백판에서만: 펜 둘레에 흰 틈(옛 인쇄물처럼 펜이 글씨 줄과 붙어 보이지 않게)
+halo = [at(0, 0), at(3, nib_h(3)), at(5.6, NIB_W), at(L_NIB, HW), at(40.4, HW)]
+for k in range(1, 12):
+    a = math.pi * k / 12
+    halo.append(tip + 40.4 * d + HW * (math.cos(a) * n + math.sin(a) * d))
+halo += [at(40.4, -HW), at(L_NIB, -HW), at(5.6, -NIB_W), at(3, -nib_h(3))]
+add(halo, None, "HALO", 1.5, mono="halo")
 ss = np.linspace(0, L_NIB, 30)
-add([at(s, nib_h(s)) for s in ss] + [at(s, -nib_h(s)) for s in ss[::-1]], BRASS, sw=W_IN + 0.1)
-add([at(0.7, 0), at(5.6, 0)], None, INK, W_FINE, closed=False, mono=False)          # 가운데 틈
-add(circle_pts(at(6.1, 0), 0.5, 16), INK, None, 0, mono=False)                       # 숨구멍
-add([at(7.4, -1.9), at(7.9, 0), at(7.4, 1.9)], None, INK, 0.35, closed=False, mono=False)
-add([at(2.6, 0.8), at(5.2, 1.6)], None, BRASS_HI, 0.45, closed=False, mono=False)
+add([at(s, nib_h(s)) for s in ss] + [at(s, -nib_h(s)) for s in ss[::-1]], BRASS, sw=PW)
+add([at(0.7, 0), at(4.8, 0)], None, INK, 0.3, closed=False, mono=False)              # 가운데 틈
+add(circle_pts(at(5.3, 0), 0.32, 12), INK, None, 0, mono=False)                       # 숨구멍
+add([at(1.8, 0.35), at(4.4, 0.8)], None, BRASS_HI, 0.3, closed=False, mono=False)
 # 손잡이 → 몸통 → 끝
-add(band(L_NIB, 15.0, 1.95, 2.3), BODY, sw=W_IN + 0.15)
-add(band(16.6, 35.6, HW), BODY, sw=W_IN + 0.15)
-END0, END1 = 37.2, 40.0
+add(band(L_NIB, 14.0, HW * 0.82, HW * 0.95), BODY, sw=PW)
+add(band(15.6, 36.0, HW), BODY, sw=PW)
+END0, END1 = 37.6, 40.4
 top = [at(END0, HW), at(END1, HW)]
 for k in range(1, 16):
     a = math.pi * k / 16
     top.append(tip + END1 * d + HW * (math.cos(a) * n + math.sin(a) * d))
 top += [at(END1, -HW), at(END0, -HW)]
-add(top, BODY, sw=W_IN + 0.15)
-add([at(18.0, -1.3), at(34.4, -1.3)], None, BODY_HI, 0.6, closed=False, mono=False)  # 광택
-add([at(END0 + 0.4, -1.3), at(END1 + 1.0, -1.0)], None, BODY_HI, 0.5, closed=False, mono=False)
-add(band(14.8, 16.8, 2.65), BRASS, INK, W_FINE)
-add(band(35.4, 37.4, 2.65), BRASS, INK, W_FINE)
-for s in (15.8, 36.4):
-    add([at(s, 2.65), at(s, -2.65)], None, INK, 0.3, closed=False, mono=False)
-add(circle_pts(at(END1 + HW + 0.55, 0), 0.75, 16), BRASS, INK, 0.4)                 # 꼭지 장식
-clip = [at(23.0, HW), at(36.0, HW), at(37.0, HW + 1.1), at(24.4, HW + 1.25), at(23.0, HW + 1.25)]
-add(clip, BRASS, INK, W_FINE)
-add(circle_pts(at(23.6, HW + 0.75), 0.85, 16), BRASS, INK, W_FINE)
-
+add(top, BODY, sw=PW)
+add([at(17.0, -HW * 0.45), at(34.8, -HW * 0.45)], None, BODY_HI, 0.35, closed=False, mono=False)  # 광택
+BW_ = HW * 1.12
+add(band(13.8, 15.8, BW_), BRASS, INK, 0.3)
+add(band(35.8, 37.8, BW_), BRASS, INK, 0.3)
+add(circle_pts(at(END1 + HW + 0.35, 0), 0.45, 12), BRASS, INK, 0.3)                 # 꼭지 장식
+clip = [at(24.0, HW), at(36.6, HW), at(37.4, HW + 0.55), at(25.2, HW + 0.65), at(24.0, HW + 0.65)]
+add(clip, BRASS, INK, 0.3)
+add(circle_pts(at(24.5, HW + 0.4), 0.55, 12), BRASS, INK, 0.3)
 # ---- 전체를 아이콘 안전 영역(지름 66)에 맞춤 ----
 main = np.vstack([s["pts"] for s in shapes])
 c0 = (main.min(0) + main.max(0)) / 2
@@ -178,21 +183,29 @@ print(f"scale {k:.3f}")
 def pd(pts, closed):
     return "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in pts) + ("Z" if closed else "")
 
-def vector(include_bg, mono=False):
+BW_BG, BW_INK = "#FFFFFF", "#111111"   # 기본 아이콘: 흰 바탕에 검은 선(사용자가 고른 흑백판)
+
+def vector(include_bg, mono=False, bw=False):
+    # bw: 흑백판(색 아이콘의 "단색에 들어가는 도형"만, 검은색으로)
+    ink = "#000000" if mono else BW_INK
+    one = mono or bw
     s = ['<?xml version="1.0" encoding="utf-8"?>',
          '<!-- dev/make_icon.py 로 만든 파일: 고치려면 그 스크립트를 고칠 것 -->',
          '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
          '    android:width="108dp"', '    android:height="108dp"',
          '    android:viewportWidth="108"', '    android:viewportHeight="108">']
     if include_bg:
-        s.append(f'    <path android:fillColor="{BG}" android:pathData="M0,0h108v108h-108z" />')
+        s.append(f'    <path android:fillColor="{BW_BG if bw else BG}" android:pathData="M0,0h108v108h-108z" />')
     for sh in shapes:
-        if mono and not sh["mono"]: continue
+        if sh["mono"] == "halo":
+            if bw: s.append(f'    <path android:strokeColor="{BW_BG}" android:strokeWidth="{sh["sw"]:.2f}" android:strokeLineJoin="round" android:pathData="{pd(sh["pts"], True)}" />')
+            continue
+        if one and not sh["mono"]: continue
         a = []
-        if sh["fill"] and not (mono and sh["mono"] == "line"):
-            a.append(f'android:fillColor="{"#000000" if mono else sh["fill"]}"')
+        if sh["fill"] and not (one and sh["mono"] == "line"):
+            a.append(f'android:fillColor="{ink if one else sh["fill"]}"')
         if sh["stroke"] and sh["sw"] > 0:
-            a.append(f'android:strokeColor="{"#000000" if mono else sh["stroke"]}" android:strokeWidth="{sh["sw"]:.2f}" '
+            a.append(f'android:strokeColor="{ink if one else sh["stroke"]}" android:strokeWidth="{sh["sw"]:.2f}" '
                      'android:strokeLineCap="round" android:strokeLineJoin="round"')
         if not a: continue
         s.append(f'    <path {" ".join(a)} android:pathData="{pd(sh["pts"], sh["closed"])}" />')
@@ -203,12 +216,12 @@ def write(rel, text):
     p = os.path.join(RES, rel); os.makedirs(os.path.dirname(p), exist_ok=True)
     open(p, "w", encoding="utf-8", newline="\n").write(text)
 
-write(os.path.join("drawable", "ic_launcher.xml"), vector(True))          # 옛 기기(API 24~25)
-write(os.path.join("drawable", "ic_launcher_fg.xml"), vector(False))
+write(os.path.join("drawable", "ic_launcher.xml"), vector(True, bw=True))  # 옛 기기(API 24~25)
+write(os.path.join("drawable", "ic_launcher_fg.xml"), vector(False, bw=True))
 write(os.path.join("drawable", "ic_launcher_mono.xml"), vector(False, mono=True))
 write(os.path.join("values", "ic_launcher_colors.xml"),
       '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
-      f'    <color name="ic_launcher_bg">{BG}</color>\n</resources>\n')
+      f'    <color name="ic_launcher_bg">{BW_BG}</color>\n</resources>\n')
 write(os.path.join("drawable-anydpi-v26", "ic_launcher.xml"),
       '<?xml version="1.0" encoding="utf-8"?>\n'
       '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
@@ -221,14 +234,17 @@ write(os.path.join("drawable-anydpi-v26", "ic_launcher.xml"),
 def hexc(h): h = h.lstrip("#"); return tuple(int(h[i:i + 2], 16) for i in (4, 2, 0))
 SC = 10; Z = 108 * SC
 def ip(pts): return np.round(np.array(pts) * SC * 16).astype(np.int32)
-def render(mono=False):
-    img = np.zeros((Z, Z, 3), np.uint8); img[:] = hexc("#FFFFFF" if mono else BG)
+def render(mono=False):     # mono=True: 흑백판(기본 아이콘)
+    img = np.zeros((Z, Z, 3), np.uint8); img[:] = hexc(BW_BG if mono else BG)
     for sh in shapes:
+        if sh["mono"] == "halo":
+            if mono: cv2.polylines(img, [ip(sh["pts"])], True, hexc(BW_BG), int(round(sh["sw"] * SC)), cv2.LINE_AA, shift=4)
+            continue
         if mono and not sh["mono"]: continue
         if sh["fill"] and not (mono and sh["mono"] == "line"):
-            cv2.fillPoly(img, [ip(sh["pts"])], hexc("#000000" if mono else sh["fill"]), cv2.LINE_AA, shift=4)
+            cv2.fillPoly(img, [ip(sh["pts"])], hexc(BW_INK if mono else sh["fill"]), cv2.LINE_AA, shift=4)
         if sh["stroke"] and sh["sw"] > 0:
-            cv2.polylines(img, [ip(sh["pts"])], sh["closed"], hexc("#000000" if mono else sh["stroke"]),
+            cv2.polylines(img, [ip(sh["pts"])], sh["closed"], hexc(BW_INK if mono else sh["stroke"]),
                           max(1, int(round(sh["sw"] * SC))), cv2.LINE_AA, shift=4)
     return img
 
@@ -247,9 +263,9 @@ def masked(img, kind):
     out = (img * a + out * (1 - a)).astype(np.uint8)
     return out[c - r - 20:c + r + 20, c - r - 20:c + r + 20]
 
-full = render()
+full = render(True)                              # 기본: 흑백판
 sq, ci = masked(full, "squircle"), masked(full, "circle")
-mo = masked(render(True), "circle")
+mo = masked(render(), "circle")                  # 비교용: 베이지 색판
 h = sq.shape[0]
 pad = np.full((h, 170, 3), 70, np.uint8)
 pad[30:126, 37:133] = cv2.resize(sq, (96, 96), interpolation=cv2.INTER_AREA)
