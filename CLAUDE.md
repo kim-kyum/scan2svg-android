@@ -1,4 +1,6 @@
-# scan2svg-android — 작업 안내 (Claude Code용)
+# scanote-android (Scanote) — 작업 안내 (Claude Code용)
+
+> 저장소 이름은 2026-11-30에 `scan2svg-android` → `scanote-android`로 바뀜. 엔진 파일 이름(`scan2svg.py`)과 applicationId는 그대로.
 
 찍은 문서 사진을 **편집 가능한 요소**로 다시 그리는 안드로이드 앱. 글자는 글꼴·크기·색이 붙은 진짜 글자, 수식은 LaTeX, 상자·선·원은 도형,
 손그림은 베지어 곡선, 벡터로 못 바꾸는 사진만 이미지. 원리는 **render-and-compare**: OCR 글을 후보 글꼴로 그려 스캔 잉크와 겹쳐 보고(soft Dice),
