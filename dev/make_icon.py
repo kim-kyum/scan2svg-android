@@ -129,62 +129,58 @@ def at(s, w): return tip + s * d + w * n
 def band(s0, s1, h0, h1=None):
     h1 = h0 if h1 is None else h1
     return [at(s0, h0), at(s1, h1), at(s1, -h1), at(s0, -h0)]
-HW = 1.3                      # 몸통 반폭(가늘게)
-PW = W_FINE                   # 테두리(가늘게: 흑백판에선 테두리도 굵기에 더해진다)
-LEAD, SLEEVE, CONE, GRIP, BAR, CAP, BTN = 1.6, 5.0, 10.0, 18.0, 35.6, 38.2, 41.0
-CAP_IN = 39.5                 # 끝을 비스듬히 깎은 곳(각진 끝)
-# 몸통 윤곽(뾰족한 끝 → 몸통 → 각진 끝): 흰 틈·그림자에 같이 쓴다
-outline_half = [(0, 0.04), (LEAD, 0.14), (LEAD, 0.3), (SLEEVE, 0.3), (SLEEVE, 0.5), (CONE, HW * 0.95),
-                (GRIP, HW), (BAR, HW), (CAP, HW), (CAP_IN, HW * 0.55), (CAP_IN, HW * 0.45), (BTN - 0.5, HW * 0.45), (BTN, HW * 0.25)]
+# 실제 제도 샤프 비율을 따름(유니 552: 길이 141mm·굵기 약 9mm, 4mm 고정 슬리브, 0.5mm 심).
+# 길이 41 → 1mm ≈ 0.29. 슬리브·심은 아이콘에서 보이도록 조금만 과장.
+# 사용자 규칙: 샤프 안쪽에는 아무 무늬(흰 줄·홈·광택)도 넣지 않는다 — 실루엣만으로 샤프답게.
+HW = 1.3                      # 몸통 반폭(지름 2.6 : 길이 41 ≈ 9 : 141)
+PW = W_FINE                   # 몸통 테두리(흑백판에선 굵기에 더해진다)
+LEAD, SLEEVE, CONE, BODY_END, CAP_END = 0.9, 2.5, 7.4, 36.4, 39.4
+CHAMF = 0.5                   # 뒤끝 모서리를 비스듬히 깎은 길이(둥글지 않고 적당히 각지게)
+LEAD_W, SLEEVE_W, CONE_W0 = 0.07, 0.19, 0.42
+def cone_w(s):                # 원뿔: 슬리브 끝에서 몸통까지 살짝 오목하게 넓어짐
+    a = (s - SLEEVE) / (CONE - SLEEVE)
+    return CONE_W0 + (HW - CONE_W0) * a ** 1.35
+cone_s = np.linspace(SLEEVE, CONE, 14)
+CAP_W = HW * 0.93
+outline_half = ([(0, LEAD_W * 0.6), (LEAD, LEAD_W), (LEAD, SLEEVE_W), (SLEEVE, SLEEVE_W)]
+                + [(s, cone_w(s)) for s in cone_s]
+                + [(BODY_END, HW), (BODY_END, CAP_W), (CAP_END - CHAMF, CAP_W), (CAP_END, CAP_W - CHAMF)])
 silhouette = [at(s, w) for s, w in outline_half] + [at(s, -w) for s, w in outline_half[::-1]]
 add([p + np.array([3.0, 1.0]) for p in silhouette], SHADOW, None, 0, mono=False)     # 그림자(색판)
 # 흑백판에서만: 둘레에 아주 가는 흰 틈(종이 테두리·글씨 줄과 붙어 보이지 않을 만큼만)
 add(silhouette, None, "HALO", 0.75, mono="halo")
-# 심 → 슬리브 → 원뿔 → 손잡이 → 몸통 → 각진 끝 → 노크 단추
-add(band(0.0, LEAD, 0.04, 0.14), INK, INK, 0.12)
-add(band(LEAD, SLEEVE, 0.3), BRASS, sw=0.15)
-add(band(SLEEVE, CONE, 0.5, HW * 0.95), BRASS, sw=0.3)
-add(band(CONE, GRIP, HW * 0.95, HW), BODY, sw=PW)
-for s in np.arange(CONE + 1.2, GRIP - 0.6, 1.1):                                      # 손잡이 홈(색판)
-    add([at(s, HW * 0.97), at(s, -HW * 0.97)], None, BODY_HI, 0.25, closed=False, mono=False)
-add(band(GRIP, BAR, HW), BODY, sw=PW)
-add([at(GRIP + 1.2, -HW * 0.45), at(BAR - 1.0, -HW * 0.45)], None, BODY_HI, 0.35, closed=False, mono=False)  # 광택
-add([at(BAR, HW), at(CAP, HW), at(CAP_IN, HW * 0.55), at(CAP_IN, -HW * 0.55), at(CAP, -HW), at(BAR, -HW)], BRASS, sw=0.3)
-add([at(CAP_IN, HW * 0.45), at(BTN - 0.5, HW * 0.45), at(BTN, HW * 0.25), at(BTN, -HW * 0.25), at(BTN - 0.5, -HW * 0.45),
-     at(CAP_IN, -HW * 0.45)], BODY, sw=0.25)
-# 클립: 끝 쪽(각진 끝 바로 아래)에서 내려오는 가는 판, 아래 끝은 비스듬히
-CLIP0 = 28.0
-clip = [at(CLIP0 + 0.8, HW), at(CAP - 0.3, HW), at(CAP - 0.3, HW + 0.62), at(CLIP0 + 0.4, HW + 0.62), at(CLIP0, HW + 0.3)]
+# 심 → 슬리브 → 원뿔 → 몸통 → 각진 끝(안쪽 무늬 없음)
+add(band(0.0, LEAD, LEAD_W * 0.6, LEAD_W), INK, INK, 0.1)
+add(band(LEAD, SLEEVE + 0.1, SLEEVE_W), BRASS, INK, 0.1)
+add([at(s, cone_w(s)) for s in cone_s] + [at(s, -cone_w(s)) for s in cone_s[::-1]], BRASS, sw=0.3)
+add(band(CONE, BODY_END, HW), BODY, sw=PW)
+add([at(BODY_END, CAP_W), at(CAP_END - CHAMF, CAP_W), at(CAP_END, CAP_W - CHAMF),
+     at(CAP_END, -(CAP_W - CHAMF)), at(CAP_END - CHAMF, -CAP_W), at(BODY_END, -CAP_W)], BODY, sw=PW)
+# 클립: 뒤끝 쪽에서 몸통을 따라 내려오는 가는 판(몸통에 붙은 채로, 아래 끝만 살짝 둥글게)
+CLIP0, CLIP1, CLIP_T = 27.5, BODY_END + 1.6, 0.5
+clip = [at(CLIP1, CAP_W), at(CLIP1, CAP_W + CLIP_T), at(CLIP0 + 0.5, HW + CLIP_T),
+        at(CLIP0, HW + CLIP_T * 0.5), at(CLIP0 + 0.3, HW)]
 add(clip, BRASS, INK, 0.3)
-# 흑백판에서만: 부분 사이 가는 흰 줄(검은 덩어리여도 샤프로 읽히게 — 원뿔/손잡이, 손잡이 홈, 몸통/끝, 클립 틈)
-def bw_line(pts, w=0.32): add(pts, None, "HALO", w, closed=False, mono="halo")
-bw_line([at(CONE, HW * 0.8), at(CONE, -HW * 0.8)])
-for s in np.arange(CONE + 1.6, GRIP - 0.8, 1.5):
-    bw_line([at(s, HW * 0.55), at(s, -HW * 0.55)], 0.22)
-bw_line([at(GRIP, HW * 0.8), at(GRIP, -HW * 0.8)])
-bw_line([at(BAR, HW * 0.8), at(BAR, -HW * 0.8)])
-bw_line([at(CAP_IN, HW * 0.4), at(CAP_IN, -HW * 0.4)], 0.22)
-bw_line([at(CLIP0 + 0.9, HW + 0.18), at(CAP - 0.9, HW + 0.18)], 0.22)
 
 # 종이 윗변이 펜과 겹치는 곳(펜 끝에서 얼마나): 클립과 겹치지 않는지 확인용
 pp = np.array(paper, np.float32)
 cross = next(s for s in np.arange(0, 45, 0.1) if cv2.pointPolygonTest(pp, tuple(map(float, at(s, 0))), False) < 0)
 print(f"paper edge crosses pen at s={cross:.1f} (clip starts {CLIP0})")
 
-# ---- 전체를 네모난(둥근 사각형) 아이콘에 꽉 차게 ----
-# 갤럭시 홈 화면의 둥근 사각형(가운데 72dp, 모서리가 둥근 사각형 ≈ |x|^4+|y|^4 ≤ 36^4) 안에 들어가되
-# 가장자리에서 조금 띄운다(1013처럼 모서리에서 잘리지 않게).
-SQ_FIT = 32.5
+# ---- 크기 맞춤: 동그라미 아이콘에서 잘리지 않으면서, 네모(둥근 사각형) 아이콘에서도 최대한 꽉 차게 ----
+# 동그라미: 안드로이드가 늘 보여 주는 반지름 33 안. 네모: |x|^4+|y|^4 ≤ 32.5^4(모서리 여유).
+R_FIT, SQ_FIT = 33.0, 32.5
 main = np.vstack([s["pts"] for s in shapes])
-c = (main.min(0) + main.max(0)) / 2
+(cx, cy), R = cv2.minEnclosingCircle(main.astype(np.float32))
+c = np.array([cx, cy])
 rel = main - c
 M = np.max((np.abs(rel[:, 0]) ** 4 + np.abs(rel[:, 1]) ** 4) ** 0.25)
-k = SQ_FIT / M
+k = min(R_FIT / R, SQ_FIT / M)
 for s in shapes:
     s["pts"] = (s["pts"] - c) * k + np.array([54.0, 54.0])
     s["sw"] *= min(k, 1.0)
 shapes.insert(0, dict(fill=None, stroke=RING, sw=0.6, pts=np.array(circle_pts((54, 54), 35.4, 96)), closed=True, mono=False))
-print(f"scale {k:.3f}")
+print(f"scale {k:.3f} (circle {R_FIT / R:.3f}, square {SQ_FIT / M:.3f})")
 # ---- 벡터 XML ----
 def pd(pts, closed):
     return "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in pts) + ("Z" if closed else "")
