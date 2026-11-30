@@ -205,6 +205,22 @@ def export_pdf(spec_json, out_pdf, font_dirs, cache_dir):
         return json.dumps(dict(ok=False, error=f"{type(e).__name__}: {e}", trace=traceback.format_exc()), ensure_ascii=False)
 
 
+def find_quad_nv21(data, w, h):
+    """스캔 카메라용: 작은 미리보기 한 장(NV21 바이트)에서 엔진과 같은 방법으로 종이 네 모서리를 찾는다.
+    돌려주는 값: "x0,y0,x1,y1,x2,y2,x3,y3"(0..1, TL TR BR BL) 또는 ""(못 찾음)."""
+    try:
+        import numpy as np
+        w, h = int(w), int(h)
+        a = np.frombuffer(bytes(data), np.uint8)
+        img = cv2.cvtColor(a[:w * h * 3 // 2].reshape(h * 3 // 2, w), cv2.COLOR_YUV2BGR_NV21)
+        q = S.find_page_quad(img, side=max(w, h), refine=False)
+        if q is None:
+            return ""
+        return ",".join(f"{v / (w if i % 2 == 0 else h):.5f}" for i, v in enumerate(q.ravel().tolist()))
+    except BaseException:
+        return ""
+
+
 def versions():
     """앱 정보 화면·테스트용: 들어 있는 라이브러리 버전과 조판 방식."""
     import numpy

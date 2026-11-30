@@ -336,7 +336,8 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
             else -> if (s.optBoolean("group")) "그림 묶음" else "도형"
         }
         bar.addView(Ui.text(a, label, 14f, Ui.ON).apply {
-            maxWidth = Ui.dpi(a, 200); isSingleLine = true
+            maxWidth = Ui.dpi(a, if (a.resources.configuration.screenWidthDp < 600) 110 else 200); isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(Ui.dpi(a, 6), 0, Ui.dpi(a, 8), 0)
         })
         fun chip(t: String, on: Boolean, f: () -> Unit) =
@@ -505,9 +506,11 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         val s = sel ?: return
         val rep = if (isGroupSel()) members(s).firstOrNull { it.optString("kind") == "text" } ?: members(s).firstOrNull() ?: s else s
         val cur = try { Color.parseColor(rep.optString("color", "#000000")) } catch (_: Exception) { Color.BLACK }
-        val row = Ui.row(a)
+        // 다섯 개씩 줄을 바꿔 좁은 화면에서도 잘리지 않게
+        val row = Ui.col(a)
         var pw: android.widget.PopupWindow? = null
-        for (c in (listOf(cur) + colors).distinct()) row.addView(Ui.swatch(a, c, c == cur) {
+        val cs = (listOf(cur) + colors).distinct()
+        for ((i, c) in cs.withIndex()) (if (i % 5 == 0) Ui.row(a).also { row.addView(it) } else row.getChildAt(row.childCount - 1) as LinearLayout).addView(Ui.swatch(a, c, c == cur) {
             pw?.dismiss()
             // 테두리째 고른 때도 글자 색만 바꾼다(상자 선 색은 상자를 따로 골라 바꾼다)
             act("color", only = { m -> s.optString("kind") != "frame" || m.optString("kind") != "shape" }) {

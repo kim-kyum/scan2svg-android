@@ -166,7 +166,8 @@ object Ui {
     /** 아이콘 칸들을 바둑판으로 늘어놓은 창(메뉴 대신) */
     fun sheet(a: Activity, title: String, entries: List<Triple<Int, String, () -> Unit>>) {
         val grid = android.widget.GridLayout(a).apply {
-            columnCount = 4
+            // 좁은 화면(폴드 바깥 화면 등)에서 칸이 잘리지 않게: 들어가는 만큼만 한 줄에
+            columnCount = ((a.resources.configuration.screenWidthDp - 72) / 88).coerceIn(2, 4)
             val p = dpi(a, 12)
             setPadding(p, dpi(a, 4), p, p)
         }

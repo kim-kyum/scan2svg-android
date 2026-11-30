@@ -124,11 +124,17 @@ object Store {
         }
     }
 
+    /** 자동으로 붙는 이름: '노트 11월 30일 14:05' 같은 꼴. 사용자가 아직 이름을 안 바꿨는지 알아볼 때도 쓴다. */
+    fun autoTitle(kind: String, now: Long = System.currentTimeMillis()) =
+        "$kind " + SimpleDateFormat("M월 d일 HH:mm", Locale.KOREA).format(Date(now))
+
+    fun isAutoTitle(t: String) = Regex("^(스캔|사진|PDF|노트|예시) \\d+월 \\d+일 \\d+:\\d+$").matches(t)
+
     fun create(ctx: Context, title: String? = null): Doc = synchronized(lock) {
         load(ctx)
         val id = newId()
         val now = System.currentTimeMillis()
-        val t = title ?: ("스캔 " + SimpleDateFormat("M월 d일 HH:mm", Locale.KOREA).format(Date(now)))
+        val t = title ?: autoTitle("스캔", now)
         val doc = Doc(id, File(root(ctx), id), t, now, mutableListOf())
         docs[id] = doc
         doc.save()

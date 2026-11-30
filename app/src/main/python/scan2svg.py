@@ -103,13 +103,13 @@ def _intersect(l1, l2):
     return np.asarray(p, np.float64) + t[0] * np.asarray(d, np.float64)
 
 
-def find_page_quad(img):
+def find_page_quad(img, side=900.0, refine=True):
     """용지의 네 꼭짓점 [TL, TR, BR, BL]. 못 찾으면 None.
     후보를 여러 방법으로 만들고(밝기 이진화, 색 없음(종이는 무채색) 이진화, 긴 직선 조합), 네 변이 실제 경계(밝기가
     바뀌는 곳)를 따라가는 정도와 넓이로 점수를 매겨 고른다. 배경이 밝거나 그림자가 져도 버티게 하려는 것."""
     h, w = img.shape[:2]
-    k = 900.0 / max(h, w)
-    small = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    k = float(side) / max(h, w)
+    small = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if abs(k - 1) > 1e-3 else img
     sh, sw = small.shape[:2]
     lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB)
     L = cv2.GaussianBlur(lab[..., 0], (0, 0), 2)
@@ -153,10 +153,37 @@ def find_page_quad(img):
 
     # 점수: 밝기 경계와 '종이다움' 경계 가운데 더 잘 맞는 쪽 × (안쪽이 종이다운 비율)²
     #  — 넓다는 이유로 책상 끝까지 잡은 사각형이 이기지 않게(안에 책상이 들면 깎인다)
-    scores = [max(_quad_score(q, gx, gy, L, sw, sh), _quad_score(q, gxP, gyP, P, sw, sh)) for q in cands]
+    # 거의 같은 후보(긴 직선 조합에서 많이 나온다)는 한 번만 점수를 매긴다
+    first = {}   # 같은 꼴 → 처음 나온 후보 번호
+    rep = []
+    for i, q in enumerate(cands):
+        key = tuple(np.round(np.asarray(q, np.float64) / 3.0).astype(np.int64).ravel())
+        rep.append(first.setdefault(key, i))
+    # 모든 후보를 배열로 한꺼번에 점수 매기기(하나씩 하면 후보가 수천 개라 몇 초씩 걸렸다)
+    ids = sorted(set(rep))
+    QS = np.array([np.asarray(cands[i], np.float64) for i in ids]).reshape(-1, 4, 2)
+    sc = np.zeros(len(ids))
+    for s0 in range(0, len(ids), 256):  # 메모리를 아끼려고 256개씩
+        sl = slice(s0, s0 + 256)
+        sc[sl] = np.maximum(_quad_scores(QS[sl], gx, gy, L, sw, sh), _quad_scores(QS[sl], gxP, gyP, P, sw, sh))
+    raw = dict(zip(ids, sc.tolist()))
+    scores = [raw[rep[i]] for i in range(len(cands))]
     inside_ok = _paper_inside_fn(P, sw, sh)
     if inside_ok is not None:
-        scores = [s * inside_ok(q) ** 2 if s > 0 else s for s, q in zip(scores, cands)]
+        # 안쪽 비율(≤1)을 곱하므로, 점수가 높은 것부터 보며 '지금 최고'보다 낮은 원점수는 볼 필요가 없다(결과는 같고 빠르다)
+        order = sorted(range(len(cands)), key=lambda i: -scores[i])
+        fin = [0.0] * len(cands)
+        top = 0.0
+        for i in order:
+            s = scores[i]
+            if s <= 0 or s <= top:
+                fin[i] = s if s <= 0 else 0.0
+                continue
+            fin[i] = s * inside_ok(cands[i]) ** 2
+            top = max(top, fin[i])
+        if otsu_q is not None and scores[0] > 0 and fin[0] == 0.0:  # 아래 '밝기 이진화 우선' 비교에 쓰인다
+            fin[0] = scores[0] * inside_ok(cands[0]) ** 2
+        scores = fin
     if not scores or max(scores) < 0.25:
         return None
     bi = int(np.argmax(scores))
@@ -164,6 +191,8 @@ def find_page_quad(img):
     # 밝기 이진화(예전 방식)가 거의 같은 점수면 그것을 쓴다 — 잘 되던 사진에서 결과가 흔들리지 않게
     if otsu_q is not None and scores[0] >= 0.9 * max(scores):
         best, bi = otsu_q, 0
+    if not refine:  # 카메라 미리보기: 빠르게(작은 그림 좌표 그대로)
+        return best.astype(np.float32) / k
     return _refine_quad(img, best.astype(np.float32) / k, use_paperness=bi >= n_old)
 
 
@@ -348,7 +377,63 @@ def _line_quads(edges, sw, sh, per_side=5):
     return out
 
 
-def _quad_score(q, gx, gy, L, sw, sh):
+def _quad_scores(qs, gx, gy, L, sw, sh, n=50):
+    """_quad_score를 여러 사각형에 한꺼번에(배열 계산). 결과는 같다. qs: (Q,4,2)"""
+    qs = np.asarray(qs, np.float64).reshape(-1, 4, 2)
+    Q = len(qs)
+    if Q == 0:
+        return np.zeros(0)
+    nxt = np.roll(qs, -1, axis=1)
+    prv = np.roll(qs, 1, axis=1)
+    e1 = qs - prv
+    e2 = nxt - qs
+    cr = e1[..., 0] * e2[..., 1] - e1[..., 1] * e2[..., 0]
+    convex = np.all(cr > 0, 1) | np.all(cr < 0, 1)
+    x, y = qs[..., 0], qs[..., 1]
+    area = 0.5 * np.abs((x * np.roll(y, -1, 1) - y * np.roll(x, -1, 1)).sum(1)) / (sw * sh)
+    u, v = prv - qs, nxt - qs
+    cosang = (u * v).sum(-1) / (np.linalg.norm(u, axis=-1) * np.linalg.norm(v, axis=-1) + 1e-6)
+    okang = np.all(np.abs(cosang) <= 0.5, 1)
+    inb = ~(np.any(x < -0.05 * sw, 1) | np.any(x > 1.05 * sw, 1) | np.any(y < -0.05 * sh, 1) | np.any(y > 1.05 * sh, 1))
+    valid = convex & (area >= 0.06) & (area <= 1.02) & okang & inb
+    ctr = qs.mean(1)
+    a, b = qs, nxt                                                   # (Q,4,2) 변 i: a→b
+    dvec = b - a
+    d = dvec / (np.linalg.norm(dvec, axis=-1, keepdims=True) + 1e-6)
+    nrm = np.stack([-d[..., 1], d[..., 0]], -1)
+    flip = ((ctr[:, None] - a) * nrm).sum(-1) < 0
+    nrm = np.where(flip[..., None], -nrm, nrm)
+    ts = np.linspace(0.05, 0.95, n, dtype=np.float32).astype(np.float64)
+    pts = a[:, :, None] + ts[None, None, :, None] * dvec[:, :, None]  # (Q,4,n,2)
+    px, py = pts[..., 0], pts[..., 1]
+    inside = (px > 2) & (px < sw - 3) & (py > 2) & (py < sh - 3)
+    nin = inside.sum(-1)
+    border_side = inside.mean(-1) < 0.5
+    offs = np.arange(-2, 3, dtype=np.float64)
+    nx, ny = nrm[..., 0][:, :, None, None], nrm[..., 1][:, :, None, None]
+    xx = np.round(px[..., None] + offs * nx).astype(np.int64)
+    yy = np.round(py[..., None] + offs * ny).astype(np.int64)
+    okp = (xx >= 0) & (xx < sw) & (yy >= 0) & (yy < sh)
+    xc, yc = np.clip(xx, 0, sw - 1), np.clip(yy, 0, sh - 1)
+    g = gx[yc, xc] * nx + gy[yc, xc] * ny
+    best = np.maximum(np.where(okp, g, 0.0).max(-1), 0.0)
+    strong = best > 6.0
+    n0, n1 = nrm[..., 0][:, :, None], nrm[..., 1][:, :, None]
+    xi = np.round(px + 6 * n0).astype(np.int64); yi = np.round(py + 6 * n1).astype(np.int64)
+    xo = np.round(px - 6 * n0).astype(np.int64); yo = np.round(py - 6 * n1).astype(np.int64)
+    both = (xo >= 0) & (xo < sw) & (yo >= 0) & (yo < sh) & (xi >= 0) & (xi < sw) & (yi >= 0) & (yi < sh)
+    Li = L[np.clip(yi, 0, sh - 1), np.clip(xi, 0, sw - 1)].astype(np.int64)
+    Lo = L[np.clip(yo, 0, sh - 1), np.clip(xo, 0, sw - 1)].astype(np.int64)
+    val = np.where(both, np.where(Li - Lo > 3, 1.0, 0.5), 1.0)
+    hit = (val * strong * inside).sum(-1)
+    sup = np.where(border_side, 0.5, hit / np.maximum(1, nin))
+    nb = border_side.sum(1)
+    score = (0.5 * sup.min(1) + 0.5 * sup.mean(1)) * np.sqrt(np.clip(area, 0, None))
+    score = np.where(valid & (nb < 3), score, 0.0)
+    return score
+
+
+def _quad_score(q, gx, gy, L, sw, sh, n=50):
     """네 변이 '안쪽이 밝은 경계'를 따라가는 비율(가장 약한 변 쪽에 무게) × 넓이 비율의 제곱근. 모양이 이상하면 0."""
     q = np.asarray(q, np.float32)
     if not cv2.isContourConvex(q.reshape(-1, 1, 2).astype(np.float32)):
@@ -373,30 +458,34 @@ def _quad_score(q, gx, gy, L, sw, sh):
         nrm = np.array([-d[1], d[0]], np.float32)
         if (ctr - a) @ nrm < 0:
             nrm = -nrm
-        ts = np.linspace(0.05, 0.95, 50, dtype=np.float32)
+        ts = np.linspace(0.05, 0.95, n, dtype=np.float32)
         pts = a[None] + ts[:, None] * (b - a)[None]
         inside = (pts[:, 0] > 2) & (pts[:, 0] < sw - 3) & (pts[:, 1] > 2) & (pts[:, 1] < sh - 3)
         if inside.mean() < 0.5:  # 변이 사진 가장자리에 걸침(용지가 화면을 넘침) — 경계 대신 화면 끝으로 본다
             sup.append(0.5)
             border += 1
             continue
-        hit = 0
-        for (x, y) in pts[inside]:
-            best = 0.0
-            for o in (-2, -1, 0, 1, 2):
-                xx, yy = int(round(x + o * nrm[0])), int(round(y + o * nrm[1]))
-                if 0 <= xx < sw and 0 <= yy < sh:
-                    g = gx[yy, xx] * nrm[0] + gy[yy, xx] * nrm[1]  # 안쪽으로 밝아지면 +
-                    best = max(best, g)
-            if best <= 6.0:
-                continue
-            # 선(양쪽 밝기가 같음)이 아니라 경계(안쪽이 더 밝음)인지: 몇 픽셀 안팎의 밝기를 견준다
-            xi, yi = int(round(x + 6 * nrm[0])), int(round(y + 6 * nrm[1]))
-            xo, yo = int(round(x - 6 * nrm[0])), int(round(y - 6 * nrm[1]))
-            if 0 <= xo < sw and 0 <= yo < sh and 0 <= xi < sw and 0 <= yi < sh:
-                hit += 1.0 if int(L[yi, xi]) - int(L[yo, xo]) > 3 else 0.5  # 밝기 차가 없으면 인쇄된 선일 수도 있어 반만
-            else:
-                hit += 1.0
+        # (한 점씩 돌던 것을 배열로 한꺼번에 — 결과는 같다)
+        P_ = pts[inside].astype(np.float64)
+        offs = np.arange(-2, 3, dtype=np.float64)
+        xx = np.round(P_[:, 0:1] + offs[None] * nrm[0]).astype(np.int64)
+        yy = np.round(P_[:, 1:2] + offs[None] * nrm[1]).astype(np.int64)
+        okp = (xx >= 0) & (xx < sw) & (yy >= 0) & (yy < sh)
+        xc, yc = np.clip(xx, 0, sw - 1), np.clip(yy, 0, sh - 1)
+        g = gx[yc, xc] * nrm[0] + gy[yc, xc] * nrm[1]  # 안쪽으로 밝아지면 +
+        best = np.where(okp, g, 0.0).max(1)
+        best = np.maximum(best, 0.0)
+        strong = best > 6.0
+        # 선(양쪽 밝기가 같음)이 아니라 경계(안쪽이 더 밝음)인지: 몇 픽셀 안팎의 밝기를 견준다
+        xi = np.round(P_[:, 0] + 6 * nrm[0]).astype(np.int64)
+        yi = np.round(P_[:, 1] + 6 * nrm[1]).astype(np.int64)
+        xo = np.round(P_[:, 0] - 6 * nrm[0]).astype(np.int64)
+        yo = np.round(P_[:, 1] - 6 * nrm[1]).astype(np.int64)
+        both = (xo >= 0) & (xo < sw) & (yo >= 0) & (yo < sh) & (xi >= 0) & (xi < sw) & (yi >= 0) & (yi < sh)
+        Li = L[np.clip(yi, 0, sh - 1), np.clip(xi, 0, sw - 1)].astype(np.int64)
+        Lo = L[np.clip(yo, 0, sh - 1), np.clip(xo, 0, sw - 1)].astype(np.int64)
+        val = np.where(both, np.where(Li - Lo > 3, 1.0, 0.5), 1.0)  # 밝기 차가 없으면 인쇄된 선일 수도 있어 반만
+        hit = float((val * strong).sum())
         sup.append(hit / max(1, inside.sum()))
     if border >= 3:  # 사진 테두리 자체 — 용지를 찾은 것이 아니다
         return 0.0
@@ -4084,6 +4173,8 @@ def prepare(src, max_side=2400, do_rectify=True):
     if img is None:
         raise SystemExit(f"이미지를 열 수 없습니다: {src}")
     img = merge_burst(img, src)
+    global FOCAL_HINT
+    FOCAL_HINT = _focal_px(src, img.shape)
     page, page_mm, found = rectify_auto(img, max_side) if do_rectify else (None, None, False)
     if page is None:
         k = min(1.0, max_side / max(img.shape[:2]))
@@ -4350,9 +4441,21 @@ def rectify_auto(img, max_side=2400):
         log(f"    (내용으로 펴기 실패: {e})")
         vp = None
     page, page_mm, how = None, None, ""
+    global _LAST_3D
+    _LAST_3D = False
     if quad is not None and (vp is None or quad_agrees(quad, vp, img.shape)):
         page, page_mm = rectify(img, quad, max_side)
         how = "테두리"
+        if PAGE_3D:
+            try:
+                r3 = rectify_3d(img, quad, page, max_side)
+            except Exception as e:
+                log(f"    (입체 모델 실패: {e})")
+                r3 = None
+            if r3 is not None:
+                page, page_mm = r3
+                how = "테두리+입체 모델"
+                _LAST_3D = True
     elif vp is not None:
         page = rectify_by_content(img, vp, max_side)
         how = "글자·선 방향"
@@ -4365,6 +4468,66 @@ def rectify_auto(img, max_side=2400):
         return None, None, False
     log(f"    용지 펴기: {how}")
     return page, page_mm, True
+
+
+PAGE_3D = True   # 종이를 3차원(한 방향으로 휜 판)으로 맞춰 펴기
+_LAST_3D = False
+FOCAL_HINT = None  # 사진의 초점거리(px, 긴 변 기준 비율이 아닌 실제 px). prepare가 EXIF에서 읽어 넣는다
+
+
+def _focal_px(src, shape):
+    """사진 EXIF의 35mm 환산 초점거리 → 이 그림의 px 초점거리(대각선 기준). 없으면 None."""
+    try:
+        from PIL import Image
+        ex = Image.open(src).getexif()
+        f35 = ex.get_ifd(0x8769).get(41989) or ex.get(41989)
+        if f35 and 10 <= float(f35) <= 300:
+            return float(f35) / 43.27 * math.hypot(shape[0], shape[1])
+    except Exception:
+        pass
+    return None
+
+
+def rectify_3d(img, quad, page0, max_side=2400):
+    """종이 테두리(휜 대로)와 글자 줄로 3차원 모델을 맞춰 편다. 휘지 않았거나 근거가 약하면 None(평면 펴기를 그대로 쓴다).
+    돌려주는 값: (편 그림, page_mm)."""
+    import page3d
+    gray = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (0, 0), 1.5).astype(np.float32)
+    edges = page3d.edge_points(gray, np.asarray(quad, np.float32))
+    # 변을 밝기로 못 찾은 곳(연한 색 책상)은 '종이다움'으로
+    if sum(len(e) for e in edges) < 200:
+        P = cv2.GaussianBlur(_paperness(cv2.cvtColor(img, cv2.COLOR_BGR2LAB)).astype(np.float32), (0, 0), 1.5)
+        e2 = page3d.edge_points(P, np.asarray(quad, np.float32))
+        edges = [b if len(b) > len(a) else a for a, b in zip(edges, e2)]
+    # 글자 줄: 평면으로 편 쪽에서 찾아 사진 좌표로 되돌린다
+    tl, tr, br, bl = quad
+    Hh, Ww = page0.shape[:2]
+    M = cv2.getPerspectiveTransform(np.float32([tl, tr, br, bl]), np.float32([[0, 0], [Ww, 0], [Ww, Hh], [0, Hh]]))
+    Mi = np.linalg.inv(M)
+    htr, vtr = _ink_segments(page0, tracks=True)
+
+    def back(t):
+        p = np.c_[np.asarray(t, np.float64), np.ones(len(t))] @ Mi.T
+        return p[:, :2] / p[:, 2:3]
+    htr = [back(t) for t in htr]
+    vtr = [back(t) for t in vtr]
+    res = page3d.fit(img.shape, quad, edges, htr, vtr, f0=FOCAL_HINT, log=log)
+    if res is None:
+        return None
+    # 쓰는 때: (가) 눈에 띄게 휘었고(활꼴 높이 0.4% 넘음) 휜 모델이 근거를 평면보다 잘 설명할 때,
+    #          (나) 휘지 않았어도 네 변이 모두 또렷하고 잘 맞을 때(변을 따라 정확히 자르므로 꼭짓점 네 개로 펴기보다 정확)
+    curved_ok = res["curved"] >= 0.004 and res["cost"] <= 0.9 * res["cost_plane"] and res["cost"] <= 6.0
+    edges_ok = res["n_edge"] == 4 and res["cost"] <= 2.5
+    if not (curved_ok or edges_ok):
+        return None
+    out, (Wu, Hu) = page3d.unwarp(img, res, max_side)
+    ratio, page_mm = Hu / Wu, None
+    if abs(ratio / math.sqrt(2) - 1) < 0.03:
+        page_mm = (210.0, 297.0)
+    elif abs(ratio * math.sqrt(2) - 1) < 0.03:
+        page_mm = (297.0, 210.0)
+    log(f"    입체 모델로 폄: {out.shape[1]}x{out.shape[0]} (휜 정도 {100 * res['curved']:.1f}%)")
+    return out, page_mm
 
 
 def refine_geometry(flat):
@@ -4384,7 +4547,7 @@ def refine_geometry(flat):
                 flat, dev = p2, d2
     except Exception as e:
         log(f"    (기울기·휨 보정 실패: {e})")
-    if CURL_FLATTEN:
+    if CURL_FLATTEN and not _LAST_3D:  # 입체 모델로 이미 폈으면 한 번 더 펴지 않는다
         try:
             flat, _ = curl_flatten(flat)  # 휜 종이(원통형 면) 펴기 — 줄이 실제로 곧아질 때만
         except Exception as e:

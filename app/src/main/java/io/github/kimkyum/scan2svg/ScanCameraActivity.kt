@@ -29,6 +29,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * 스캔 전용 카메라: 화면에 비친 종이의 네 모서리를 실시간으로 찾아 초록 테두리로 보여 주고,
@@ -97,6 +98,10 @@ class ScanCameraActivity : ComponentActivity() {
         setContentView(root)
         updateCount()
 
+        // 엔진(파이썬)을 미리 깨워 둔다: 처음 한 번은 몇 초 걸린다. 그동안은 빠른 찾기만 쓴다
+        pyPool.execute {
+            try { Pipeline.python(this).getModule("android_main"); pyReady = true } catch (_: Throwable) {}
+        }
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
         else requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
     }
@@ -131,6 +136,7 @@ class ScanCameraActivity : ComponentActivity() {
                         .setResolutionSelector(sel).build()
                     an.setAnalyzer(analysisPool) { img -> analyze(img) }
                     camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, an)
+                    f35 = focal35(camera)
                 } else {
                     val cap = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                         .setResolutionSelector(sel).setTargetRotation(rot).build()
@@ -153,6 +159,26 @@ class ScanCameraActivity : ComponentActivity() {
 
     // 무음 찍기: 영상에서 연속 BURST장을 떼어 저장한다(첫 장 = 대표 파일, 나머지 = 대표_b1.jpg …).
     // 엔진이 여러 장을 서로 맞춰 겹친 뒤 평균을 내 잡음을 줄인다(사진 찍기의 여러 장 합성과 같은 원리)
+    /** 35mm 환산 초점거리(mm). 엔진의 입체 모델이 시작값으로 쓴다(사진 EXIF에 적는다). 모르면 0 */
+    @Volatile private var f35 = 0
+
+    @android.annotation.SuppressLint("UnsafeOptInUsageError")
+    private fun focal35(cam: androidx.camera.core.Camera?): Int = try {
+        val ch = androidx.camera.camera2.interop.Camera2CameraInfo.from(cam!!.cameraInfo)
+        val fl = ch.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)!![0]
+        val sz = ch.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)!!
+        (fl * 43.27f / hypot(sz.width, sz.height)).roundToInt()
+    } catch (_: Throwable) { 0 }
+
+    // 정밀 찾기(파이썬)
+    private val pyPool = Executors.newSingleThreadExecutor()
+    private val pyBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var pyReady = false
+    @Volatile private var pyQuad: FloatArray? = null
+    @Volatile private var pyKAt: FloatArray? = null
+    @Volatile private var pyAt = 0L
+    @Volatile private var precise = false
+
     @Volatile private var burstFile: File? = null
     @Volatile private var burstIndex = 0
 
@@ -163,7 +189,7 @@ class ScanCameraActivity : ComponentActivity() {
             val rot = img.imageInfo.rotationDegrees
             burstFile?.let { f ->
                 val k = burstIndex
-                val ok = try { YuvJpeg.save(img, burstName(f, k), rot); true } catch (e: Throwable) { false }
+                val ok = try { YuvJpeg.save(img, burstName(f, k), rot, f35); true } catch (e: Throwable) { false }
                 if (!ok && k == 0) {
                     burstFile = null
                     runOnUiThread { busy = false; Ui.toast(this, "찍지 못했습니다") }
@@ -175,7 +201,33 @@ class ScanCameraActivity : ComponentActivity() {
                     }
                 }
             }
-            val q = PaperFinder.find(img)  // 사진(센서 방향) 좌표 [x0,y0,…] 0..1
+            val kq = PaperFinder.find(img)  // 빠른 찾기: 사진(센서 방향) 좌표 [x0,y0,…] 0..1
+            val kEdge = PaperFinder.lastTouchesEdge
+            // 정밀 찾기(엔진과 같은 방법, 파이썬): 쉬고 있으면 지금 장을 작게 넘긴다. 결과는 1초쯤 늦게 온다
+            if (pyReady && pyBusy.compareAndSet(false, true)) {
+                val (nv, sw, sh) = SmallNv21.make(img, 480)
+                val kAt = kq?.copyOf()
+                pyPool.execute {
+                    try {
+                        val s = Pipeline.python(this).getModule("android_main").callAttr("find_quad_nv21", nv, sw, sh).toString()
+                        val v = s.split(',').mapNotNull { it.toFloatOrNull() }
+                        pyQuad = if (v.size == 8) v.toFloatArray() else null
+                        pyKAt = kAt
+                        pyAt = System.currentTimeMillis()
+                    } catch (_: Throwable) {
+                    } finally { pyBusy.set(false) }
+                }
+            }
+            // 보여 줄 것: 정밀 결과가 최근 것이고, 그 뒤로 빠른 찾기 결과가 거의 안 움직였으면(폰이 가만히 있음) 정밀 결과.
+            // 빠른 찾기가 못 찾은 경우(흰 책상 등)에도 최근 정밀 결과를 쓴다
+            val now = System.currentTimeMillis()
+            val pq = pyQuad
+            val fresh = pq != null && now - pyAt < 1600
+            val still = kq != null && pyKAt != null && (0 until 8).maxOf { abs(kq[it] - pyKAt!![it]) } < 0.03f
+            val usePy = fresh && (still || (kq == null && now - pyAt < 1000))
+            val q = if (usePy) pq else kq
+            val edgeHit = if (usePy) pq!!.any { it < 0.008f || it > 0.992f } else kEdge
+            precise = usePy
             val vw = overlay.width.toFloat(); val vh = overlay.height.toFloat()
             val iw0 = img.width.toFloat(); val ih0 = img.height.toFloat()
             val (iw, ih) = if (rot % 180 == 0) iw0 to ih0 else ih0 to iw0
@@ -191,7 +243,7 @@ class ScanCameraActivity : ComponentActivity() {
                     }
                 }
             }
-            runOnUiThread { onQuad(pts, q != null && PaperFinder.lastTouchesEdge) }
+            runOnUiThread { onQuad(pts, q != null && edgeHit) }
         } catch (_: Throwable) {
         } finally {
             img.close()
@@ -291,6 +343,7 @@ class ScanCameraActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         analysisPool.shutdown()
+        pyPool.shutdown()
     }
 
     /** 찾은 종이 테두리를 그리는 덮개 */
@@ -330,7 +383,7 @@ class ScanCameraActivity : ComponentActivity() {
 
 /** 카메라 영상 한 장(YUV_420_888)을 JPEG 파일로. 회전은 EXIF에 적는다(엔진·보기 모두 EXIF를 따른다). */
 object YuvJpeg {
-    fun save(img: ImageProxy, f: File, rotation: Int) {
+    fun save(img: ImageProxy, f: File, rotation: Int, focal35mm: Int = 0) {
         val w = img.width; val h = img.height
         val nv21 = ByteArray(w * h * 3 / 2)
         val y = img.planes[0]; val u = img.planes[1]; val v = img.planes[2]
@@ -360,82 +413,183 @@ object YuvJpeg {
         }
         android.media.ExifInterface(f.absolutePath).apply {
             setAttribute(android.media.ExifInterface.TAG_ORIENTATION, ori.toString())
+            if (focal35mm > 0) setAttribute(android.media.ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, focal35mm.toString())
             saveAttributes()
         }
     }
 }
 
 /**
- * 미리보기(Y 밝기 평면)에서 종이 찾기. 작게 줄인 그림에서 가운데와 이어진 밝은 영역을 종이로 보고,
- * 네 극점(x+y 최소·최대, x−y 최소·최대)을 모서리로 쓴다. 단순하지만 책상 위의 종이에는 잘 맞고 빠르다(한 장 수 ms).
+ * 미리보기에서 빠르게 종이 찾기(매 장, 수 ms). 엔진의 '종이다움'과 같은 생각:
+ *  종이다움 = 밝기 − 2.5×색 진하기(흰 종이는 밝고 색이 없다) → 가운데 종이와 비슷한 곳 → 글자 메우기(닫기)·가는 다리 끊기
+ *  → 가운데에 가장 많이 걸친 덩어리 → 볼록 껍질 → 껍질 꼭짓점 넷으로 만든 가장 넓은 사각형.
+ * 흰 책상처럼 이것으로 가를 수 없는 경우는 엔진의 정밀 찾기(파이썬, 뒤에서 따로)가 맡는다.
  */
 object PaperFinder {
     @Volatile var lastTouchesEdge = false
 
     fun find(img: ImageProxy): FloatArray? {
-        val plane = img.planes[0]
-        val buf = plane.buffer
-        val rs = plane.rowStride; val ps = plane.pixelStride
         val W = img.width; val H = img.height
-        val step = max(1, max(W, H) / 160)
+        val yPl = img.planes[0]; val uPl = img.planes[1]; val vPl = img.planes[2]
+        val yb = yPl.buffer; val ub = uPl.buffer; val vb = vPl.buffer
+        val yrs = yPl.rowStride; val yps = yPl.pixelStride
+        val urs = uPl.rowStride; val ups = uPl.pixelStride; val vrs = vPl.rowStride; val vps = vPl.pixelStride
+        val step = max(1, max(W, H) / 200)
         val w = W / step; val h = H / step
-        val g = IntArray(w * h)
+        val p0 = IntArray(w * h)
         for (y in 0 until h) {
-            val row = y * step * rs
-            for (x in 0 until w) g[y * w + x] = buf.get(row + x * step * ps).toInt() and 0xFF
-        }
-        // 가운데 영역과 가장자리의 밝기
-        var cs = 0L; var cn = 0
-        for (y in h / 3 until 2 * h / 3) for (x in w / 3 until 2 * w / 3) { cs += g[y * w + x]; cn++ }
-        val center = (cs / max(1, cn)).toInt()
-        var es = 0L; var en = 0
-        for (x in 0 until w) { es += g[x] + g[(h - 1) * w + x]; en += 2 }
-        for (y in 0 until h) { es += g[y * w] + g[y * w + w - 1]; en += 2 }
-        val edge = (es / max(1, en)).toInt()
-        if (center - edge < 18) { lastTouchesEdge = false; return null }
-        val t = (center + edge) / 2
-        // 가운데에서 이어진 밝은 영역(4방향). 글자 같은 작은 어두운 점은 무시되도록 문턱을 조금 낮게
-        val mask = BooleanArray(w * h) { g[it] >= t }
-        val seen = BooleanArray(w * h)
-        val stack = IntArray(4 * w * h + 8)
-        var sp = 0
-        val start = (h / 2) * w + w / 2
-        if (!mask[start]) {
-            // 가운데가 글자 위일 수 있다: 가까운 밝은 칸에서 시작
-            var found = -1
-            loop@ for (r in 1 until min(w, h) / 4) for (dy in -r..r) for (dx in -r..r) {
-                val i = (h / 2 + dy) * w + (w / 2 + dx)
-                if (i in mask.indices && mask[i]) { found = i; break@loop }
+            val sy = y * step
+            for (x in 0 until w) {
+                val sx = x * step
+                val Y = yb.get(sy * yrs + sx * yps).toInt() and 0xFF
+                val U = ub.get((sy / 2) * urs + (sx / 2) * ups).toInt() and 0xFF
+                val V = vb.get((sy / 2) * vrs + (sx / 2) * vps).toInt() and 0xFF
+                p0[y * w + x] = (Y - 5 * (abs(U - 128) + abs(V - 128)) / 2).coerceIn(0, 255)
             }
-            if (found < 0) return null
-            stack[sp++] = found
-        } else stack[sp++] = start
-        var area = 0
-        var minS = Int.MAX_VALUE; var maxS = Int.MIN_VALUE; var minD = Int.MAX_VALUE; var maxD = Int.MIN_VALUE
-        var tl = 0; var br = 0; var tr = 0; var bl = 0
-        var touches = false
-        while (sp > 0) {
-            val i = stack[--sp]
-            if (seen[i] || !mask[i]) continue
-            seen[i] = true
-            area++
-            val x = i % w; val y = i / w
-            if (x == 0 || y == 0 || x == w - 1 || y == h - 1) touches = true
-            val s = x + y; val d = x - y
-            if (s < minS) { minS = s; tl = i }
-            if (s > maxS) { maxS = s; br = i }
-            if (d > maxD) { maxD = d; tr = i }
-            if (d < minD) { minD = d; bl = i }
-            if (x > 0) stack[sp++] = i - 1
-            if (x < w - 1) stack[sp++] = i + 1
-            if (y > 0) stack[sp++] = i - w
-            if (y < h - 1) stack[sp++] = i + w
-            if (sp >= stack.size - 4) break
         }
-        if (area < 0.15 * w * h) return null
+        // 3×3 평균
+        val P = IntArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            var s = 0
+            for (dy in -1..1) for (dx in -1..1) s += p0[(y + dy).coerceIn(0, h - 1) * w + (x + dx).coerceIn(0, w - 1)]
+            P[y * w + x] = s / 9
+        }
+        // 가운데(35~65%) 종이다움의 75% 값을 기준으로
+        val x0 = (w * 0.35).toInt(); val x1 = (w * 0.65).toInt(); val y0 = (h * 0.35).toInt(); val y1 = (h * 0.65).toInt()
+        val hist = IntArray(256)
+        var nC = 0
+        for (y in y0 until y1) for (x in x0 until x1) { hist[P[y * w + x]]++; nC++ }
+        var acc = 0; var ref = 255
+        for (v in 0..255) { acc += hist[v]; if (acc >= 0.75 * nC) { ref = v; break } }
+        if (ref < 70) { lastTouchesEdge = false; return null }
+        val t = ref - max(18.0, 0.14 * ref)
+        var m = BooleanArray(w * h) { P[it] >= t }
+        fun morph(a: BooleanArray, dilate: Boolean): BooleanArray {
+            val o = BooleanArray(w * h)
+            for (y in 0 until h) for (x in 0 until w) {
+                var r = !dilate
+                loop@ for (dy in -1..1) for (dx in -1..1) {
+                    val yy = y + dy; val xx = x + dx
+                    val v = if (yy < 0 || yy >= h || xx < 0 || xx >= w) !dilate else a[yy * w + xx]
+                    if (dilate && v) { r = true; break@loop }
+                    if (!dilate && !v) { r = false; break@loop }
+                }
+                o[y * w + x] = r
+            }
+            return o
+        }
+        repeat(2) { m = morph(m, true) }   // 글자 메우기
+        repeat(3) { m = morph(m, false) }  // 한 번 더 깎아 가는 다리(반사·그림자)를 끊고
+        m = morph(m, true)
+        // 덩어리 나누기(4방향) — 가운데 칸에 가장 많이 걸친 것
+        val lab = IntArray(w * h)
+        val stack = IntArray(w * h)
+        var nLab = 0
+        val inCenter = IntArray(w * h / 4 + 2)
+        val areaOf = IntArray(w * h / 4 + 2)
+        for (s in 0 until w * h) {
+            if (!m[s] || lab[s] != 0) continue
+            nLab++
+            if (nLab >= inCenter.size) break
+            var sp = 0
+            stack[sp++] = s; lab[s] = nLab
+            while (sp > 0) {
+                val i = stack[--sp]
+                areaOf[nLab]++
+                val x = i % w; val y = i / w
+                if (x in x0 until x1 && y in y0 until y1) inCenter[nLab]++
+                if (x > 0 && m[i - 1] && lab[i - 1] == 0) { lab[i - 1] = nLab; stack[sp++] = i - 1 }
+                if (x < w - 1 && m[i + 1] && lab[i + 1] == 0) { lab[i + 1] = nLab; stack[sp++] = i + 1 }
+                if (y > 0 && m[i - w] && lab[i - w] == 0) { lab[i - w] = nLab; stack[sp++] = i - w }
+                if (y < h - 1 && m[i + w] && lab[i + w] == 0) { lab[i + w] = nLab; stack[sp++] = i + w }
+            }
+        }
+        var best = 0
+        for (k in 1..min(nLab, inCenter.size - 1)) if (inCenter[k] > inCenter[best]) best = k
+        if (best == 0 || areaOf[best] < 0.08 * w * h) { lastTouchesEdge = false; return null }
+        // 줄마다 덩어리의 왼쪽·오른쪽 끝 → 볼록 껍질
+        val pts = ArrayList<FloatArray>()
+        var touches = false
+        for (y in 0 until h) {
+            var lo = -1; var hi = -1
+            for (x in 0 until w) if (lab[y * w + x] == best) { if (lo < 0) lo = x; hi = x }
+            if (lo < 0) continue
+            if (y == 0 || y == h - 1 || lo == 0 || hi == w - 1) touches = true
+            pts.add(floatArrayOf(lo + 0.5f, y + 0.5f)); if (hi != lo) pts.add(floatArrayOf(hi + 0.5f, y + 0.5f))
+        }
+        val hull = convexHull(pts)
+        val q = bestQuad(hull) ?: return null
         lastTouchesEdge = touches
-        fun pt(i: Int) = floatArrayOf((i % w + 0.5f) / w, (i / w + 0.5f) / h)
-        val a = pt(tl); val b = pt(tr); val c = pt(br); val d = pt(bl)
-        return floatArrayOf(a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1])
+        return floatArrayOf(q[0] / w, q[1] / h, q[2] / w, q[3] / h, q[4] / w, q[5] / h, q[6] / w, q[7] / h)
+    }
+
+    private fun cross(o: FloatArray, a: FloatArray, b: FloatArray) = (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    /** 볼록 껍질(앤드루 단조 사슬) */
+    fun convexHull(p0: List<FloatArray>): List<FloatArray> {
+        val p = p0.sortedWith(compareBy({ it[0] }, { it[1] }))
+        if (p.size < 3) return p
+        val lo = ArrayList<FloatArray>(); val up = ArrayList<FloatArray>()
+        for (q in p) { while (lo.size >= 2 && cross(lo[lo.size - 2], lo[lo.size - 1], q) <= 0) lo.removeAt(lo.size - 1); lo.add(q) }
+        for (q in p.asReversed()) { while (up.size >= 2 && cross(up[up.size - 2], up[up.size - 1], q) <= 0) up.removeAt(up.size - 1); up.add(q) }
+        lo.removeAt(lo.size - 1); up.removeAt(up.size - 1)
+        return lo + up
+    }
+
+    /** 껍질 꼭짓점 넷으로 만든 가장 넓은 사각형. 순서: 화면에서 시계 방향, x+y가 가장 작은 점(왼쪽 위)부터 [x0,y0,…] */
+    fun bestQuad(h0: List<FloatArray>): FloatArray? {
+        var hull = h0
+        if (hull.size < 4) return null
+        if (hull.size > 40) hull = List(40) { hull[(it * (hull.size - 1) / 39.0).roundToInt()] }
+        val n = hull.size
+        fun area(q: Array<FloatArray>): Float {
+            var s = 0f
+            for (i in 0 until 4) { val a = q[i]; val b = q[(i + 1) % 4]; s += a[0] * b[1] - a[1] * b[0] }
+            return abs(s) / 2
+        }
+        var best = -1f; var bq: Array<FloatArray>? = null
+        // 대각선(i, k)을 고르고, 양쪽에서 대각선으로부터 가장 먼 점
+        for (i in 0 until n) for (k in i + 2 until n) {
+            val a = hull[i]; val c = hull[k]
+            val nx = -(c[1] - a[1]); val ny = c[0] - a[0]
+            var b: FloatArray? = null; var bd = -1f
+            for (j in i + 1 until k) { val d = abs((hull[j][0] - a[0]) * nx + (hull[j][1] - a[1]) * ny); if (d > bd) { bd = d; b = hull[j] } }
+            var e: FloatArray? = null; var ed = -1f
+            for (j in (k + 1 until n) + (0 until i)) { val d = abs((hull[j][0] - a[0]) * nx + (hull[j][1] - a[1]) * ny); if (d > ed) { ed = d; e = hull[j] } }
+            if (b == null || e == null) continue
+            val q = arrayOf(a, b, c, e)
+            val ar = area(q)
+            if (ar > best) { best = ar; bq = q }
+        }
+        var q = bq ?: return null
+        var s = 0f
+        for (i in 0 until 4) { val a = q[i]; val b = q[(i + 1) % 4]; s += a[0] * b[1] - a[1] * b[0] }
+        if (s < 0) q = q.reversedArray()
+        val k0 = (0 until 4).minByOrNull { q[it][0] + q[it][1] }!!
+        return FloatArray(8) { val p = q[(k0 + it / 2) % 4]; p[it % 2] }
+    }
+}
+
+/** 미리보기 한 장을 작은 NV21(긴 변 약 side px)로 — 파이썬 정밀 찾기에 넘긴다 */
+object SmallNv21 {
+    fun make(img: ImageProxy, side: Int): Triple<ByteArray, Int, Int> {
+        val W = img.width; val H = img.height
+        val step = max(1, max(W, H) / side)
+        var w = W / step; var h = H / step
+        w -= w % 2; h -= h % 2
+        val out = ByteArray(w * h * 3 / 2)
+        val yPl = img.planes[0]; val uPl = img.planes[1]; val vPl = img.planes[2]
+        val yb = yPl.buffer; val ub = uPl.buffer; val vb = vPl.buffer
+        var o = 0
+        for (y in 0 until h) { val r = y * step * yPl.rowStride; for (x in 0 until w) out[o++] = yb.get(r + x * step * yPl.pixelStride) }
+        for (y in 0 until h / 2) {
+            val sy = y * 2 * step / 2
+            for (x in 0 until w / 2) {
+                val sx = x * 2 * step / 2
+                out[o++] = vb.get(sy * vPl.rowStride + sx * vPl.pixelStride)
+                out[o++] = ub.get(sy * uPl.rowStride + sx * uPl.pixelStride)
+            }
+        }
+        return Triple(out, w, h)
     }
 }

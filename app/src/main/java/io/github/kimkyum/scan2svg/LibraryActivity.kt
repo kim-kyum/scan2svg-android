@@ -122,7 +122,12 @@ class LibraryActivity : Activity(), Engine.Listener {
     }
 
     private fun newDoc(start: String) {
-        val d = Store.create(this)
+        // 시작 방법에 맞는 이름: 노트로 시작하면 '노트 …', PDF면 'PDF …'(불러온 뒤 파일 이름으로 바뀜)
+        val kind = when (start) {
+            DocActivity.START_NOTE -> "노트"; DocActivity.START_PDF -> "PDF"
+            DocActivity.START_IMPORT -> "사진"; DocActivity.START_SAMPLE -> "예시"; else -> "스캔"
+        }
+        val d = Store.create(this, Store.autoTitle(kind))
         startActivity(Intent(this, DocActivity::class.java).putExtra(DocActivity.EXTRA_DOC, d.id).putExtra(DocActivity.EXTRA_START, start))
     }
 
