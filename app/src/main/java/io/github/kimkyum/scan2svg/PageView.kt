@@ -46,7 +46,18 @@ class PageView(ctx: Context) : View(ctx) {
         fun onSelectDrag(x0: Float, y0: Float, x1: Float, y1: Float, done: Boolean) {}
         /** 고르기 도구: 고른 것을 (dx, dy)만큼 끌어 옮겼다 */
         fun onSelectMoved(dx: Float, dy: Float) {}
+        /** 고르기 도구: 쪽 좌표 (x, y)를 두 번 톡(글자면 그 문단을 바로 고치기) */
+        fun onSelectDoubleTap(x: Float, y: Float) {}
     }
+
+    /** 확대·이동이 바뀔 때(문단 고치기 칸이 쪽을 따라가게) */
+    var onViewChanged: (() -> Unit)? = null
+
+    /** 쪽 좌표의 상자 → 화면 좌표 */
+    fun pageToView(r: RectF): RectF { val o = RectF(r); m.mapRect(o); return o }
+
+    /** 쪽 좌표 1 = 화면 몇 px */
+    fun viewScale(): Float = scale()
 
     // 고르기 도구: 고른 요소 표시(쪽 좌표)
     var marks: List<RectF> = emptyList()
@@ -327,6 +338,7 @@ class PageView(ctx: Context) : View(ctx) {
         tile = null
         scheduleTile()
         invalidate()
+        onViewChanged?.invoke()
     }
 
     private val tileRunnable = Runnable { renderTile() }
@@ -383,7 +395,7 @@ class PageView(ctx: Context) : View(ctx) {
 
     private val gestureDet = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDoubleTap(e: MotionEvent): Boolean {
-            // 고르기 도구에서는 톡톡 눌러 고르는 일이 잦다: 두 번 톡으로 쪽 전체 보기로 바뀌지 않게
+            // 고르기 도구에서는 톡톡 눌러 고르는 일이 잦다: 두 번 톡으로 쪽 전체 보기로 바뀌지 않게(두 번 톡은 selectTouch가 직접 잡는다)
             if (tool == TOOL_SELECT) return false
             if (scale() > fitScale() * 1.3f) fit() else {
                 m.postScale(2.2f, 2.2f, e.x, e.y); afterMove()
@@ -432,6 +444,11 @@ class PageView(ctx: Context) : View(ctx) {
         return gesture(e)
     }
 
+    private var lastTapUp = 0L
+    private val lastTapXY = FloatArray(2)
+    private var selDoubleDown = false
+    private fun markTapUp(e: MotionEvent) { lastTapUp = System.currentTimeMillis(); lastTapXY[0] = e.x; lastTapXY[1] = e.y }
+
     private fun selectTouch(e: MotionEvent, stylus: Boolean): Boolean {
         if (e.pointerCount > 1) {
             selPending = false; selExtending = false
@@ -439,9 +456,19 @@ class PageView(ctx: Context) : View(ctx) {
             return gesture(e)
         }
         val p = toPage(e.x, e.y)
+        if (selDoubleDown) {   // 두 번 톡의 두 번째 누름: 뗄 때까지 다른 일은 하지 않는다
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) selDoubleDown = false
+            return true
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                selDown = p; selDownScreen = floatArrayOf(e.x, e.y); selDownTime = System.currentTimeMillis()
+                val now = System.currentTimeMillis()
+                if (now - lastTapUp < 320 && hypot(e.x - lastTapXY[0], e.y - lastTapXY[1]) < Ui.dp(context, 28f)) {
+                    lastTapUp = 0L; selDoubleDown = true
+                    callback?.onSelectDoubleTap(p[0], p[1])
+                    return true
+                }
+                selDown = p; selDownScreen = floatArrayOf(e.x, e.y); selDownTime = now
                 val pad = 12f / scale()
                 if (marksMovable && marks.any { RectF(it).apply { inset(-pad, -pad) }.contains(p[0], p[1]) }) {
                     selDragging = true
@@ -478,7 +505,7 @@ class PageView(ctx: Context) : View(ctx) {
                         val dx = markOffset[0]; val dy = markOffset[1]
                         if (up && hypot(dx, dy) * scale() > Ui.dp(context, 4f)) callback?.onSelectMoved(dx, dy)
                         else { markOffset[0] = 0f; markOffset[1] = 0f; invalidate() }
-                        if (up && hypot(dx, dy) * scale() <= Ui.dp(context, 4f)) callback?.onSelectTap(p[0], p[1])
+                        if (up && hypot(dx, dy) * scale() <= Ui.dp(context, 4f)) { callback?.onSelectTap(p[0], p[1]); markTapUp(e) }
                     }
                     selExtending -> {
                         selExtending = false
@@ -487,7 +514,7 @@ class PageView(ctx: Context) : View(ctx) {
                     selPending -> {
                         selPending = false
                         gesture(e)
-                        if (up) callback?.onSelectTap(p[0], p[1])
+                        if (up) { callback?.onSelectTap(p[0], p[1]); markTapUp(e) }
                     }
                     else -> gesture(e)
                 }

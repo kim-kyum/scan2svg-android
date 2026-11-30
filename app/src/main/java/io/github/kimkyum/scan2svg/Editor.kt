@@ -51,6 +51,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
 
     /** 보이는 쪽이 바뀔 때 */
     fun setPage(d: Doc, p: Page?) {
+        if (pe != null) finishPara(true)   // 고치던 문단은 저장하고 넘어간다
         doc = d
         page = if (p != null && p.done) p else null
         edits.clear(); redo.clear()
@@ -72,9 +73,216 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
             items = List(arr.length()) { arr.getJSONObject(it) }
             val bl = o.optJSONArray("blocks") ?: JSONArray()
             blocks = List(bl.length()) { bl.getJSONObject(it) }
+            val pa = o.optJSONArray("paras")
+            paras = if (pa == null) emptyList() else List(pa.length()) { pa.getJSONObject(it) }
+            hasParas = pa != null
         } catch (_: Exception) {
-            items = emptyList(); blocks = emptyList()
+            items = emptyList(); blocks = emptyList(); paras = emptyList(); hasParas = false
         }
+    }
+
+    // ───────────── 문단 고치기(워드처럼) ─────────────
+    // 글자를 두 번 톡(또는 '글 고치기')하면 그 문단 자리에 같은 글꼴·크기·줄 간격·너비의 글 칸이 열린다.
+    // 커서·여러 줄에 걸친 고르기·자유로운 입력이 되고, '완료'하면 엔진이 같은 글꼴로 다시 줄바꿈해 놓는다(op=para).
+
+    private var paras: List<JSONObject> = emptyList()
+    private var hasParas = false
+    private var pe: EditText? = null
+    private var peParas: List<JSONObject> = emptyList()
+    private var peOrig = ""
+    private val faceCache = HashMap<String, android.graphics.Typeface>()
+    val editingText get() = pe != null
+
+    private fun paraOfLine(id: String) = paras.firstOrNull { p ->
+        val ids = p.optJSONArray("ids") ?: return@firstOrNull false
+        (0 until ids.length()).any { ids.getString(it) == id }
+    }
+
+    /** 문단 글 안에서 줄 id의 k번째 글자가 몇 번째 글자인지(줄은 띄어쓰기 하나로 이어진다) */
+    private fun offsetIn(p: JSONObject, lineId: String, k: Int): Int {
+        val ids = p.optJSONArray("ids") ?: return 0
+        var off = 0
+        for (i in 0 until ids.length()) {
+            val id = ids.getString(i)
+            if (id == lineId) return (off + k).coerceAtMost(p.optString("text").length)
+            off += (item(id)?.optString("text")?.length ?: 0) + 1
+        }
+        return 0
+    }
+
+    /** 쪽 좌표 (x, y)를 두 번 톡: 글자 줄이면 그 문단을 그 자리 커서로 연다 */
+    fun editAt(x: Float, y: Float) {
+        if (!active) return
+        if (pe != null) { finishPara(true); return }
+        val t = textAt(x, y) ?: run { tap(x, y); return }
+        withParas {
+            val p = paraOfLine(t.getString("id")) ?: run { ra = 0; rb = t.optString("text").length; select(t); editText(); return@withParas }
+            val c = offsetIn(p, t.getString("id"), charAt(t, x))
+            openParas(listOf(p), c, c)
+        }
+    }
+
+    /** 고른 것(글자 범위·줄·글상자)을 문단 고치기로 연다. 문단 정보가 없으면 예전 대화 상자로. */
+    private fun editParaForSel() {
+        val s = sel ?: return
+        withParas {
+            when {
+                s.optString("kind") == "block" || s.optString("kind") == "frame" -> {
+                    val bid = if (s.optString("kind") == "block") s.getString("id")
+                        else blocks.firstOrNull { it.optString("frame") == s.getString("id") }?.optString("id")
+                    val ps = paras.filter { it.optString("block") == bid }
+                    if (ps.isEmpty()) editBlockText() else openParas(ps, 0, 0)
+                }
+                isText() -> {
+                    val id = s.getString("id")
+                    val p = paraOfLine(id) ?: run { editText(); return@withParas }
+                    openParas(listOf(p), offsetIn(p, id, ra), offsetIn(p, id, rb))
+                }
+            }
+        }
+    }
+
+    private fun refreshThen(f: () -> Unit) {
+        val d = doc ?: return
+        val p = page ?: return
+        if (busy) return
+        val list = JSONArray().apply { edits.forEach { put(it) } }
+        busy = true
+        onBusy("문단 정보를 만드는 중…")
+        Engine.background({ Pipeline.applyEdits(a, p.dir(d), list) }) { r ->
+            busy = false
+            onBusy(null)
+            if (page !== p) return@background
+            loadIndex()
+            pageView.reload()
+            if (hasParas) f() else Ui.toast(a, "문단 정보를 만들지 못했습니다: " + r.optString("error"))
+        }
+    }
+
+    /** 이 쪽의 elements.json에 문단 정보가 없으면(이 기능 전에 만든 쪽) 한 번 다시 만들고 나서 한다 */
+    private fun withParas(f: () -> Unit) {
+        if (hasParas) { f(); return }
+        refreshThen(f)
+    }
+
+    private fun openParas(ps: List<JSONObject>, selA: Int, selB: Int) {
+        val host = pageView.parent as? android.widget.FrameLayout ?: return
+        closePara()
+        clear()
+        peParas = ps
+        peOrig = ps.joinToString("\n") { it.optString("text") }
+        val p0 = ps[0]
+        val e = EditText(a).apply {
+            setText(peOrig)
+            background = Ui.SketchBox(Color.WHITE, 0f, 0x991A1A1A.toInt(), Ui.dp(a, 1.4f))
+            setTextColor(try { Color.parseColor(p0.optString("color", "#000000")) } catch (_: Exception) { Color.BLACK })
+            includeFontPadding = false
+            setPadding(0, 0, 0, 0)
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setHorizontallyScrolling(false)
+            typeface = faceFor(p0)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable) { applyIndent(s) }
+            })
+        }
+        pe = e
+        host.addView(e, android.widget.FrameLayout.LayoutParams(10, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+        layoutPara()
+        pageView.onViewChanged = { layoutPara() }
+        applyIndent(e.text)
+        val n = e.text.length
+        e.setSelection(selA.coerceIn(0, n), selB.coerceIn(0, n))
+        e.requestFocus()
+        e.post {
+            (a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .showSoftInput(e, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+        buildBar()
+    }
+
+    /** 첫 줄 들여쓰기·내어쓰기: 모든 문단의 첫 줄은 x_first, 나머지 줄은 x_rest에서 시작 */
+    private fun applyIndent(s: android.text.Editable) {
+        val p0 = peParas.firstOrNull() ?: return
+        for (sp in s.getSpans(0, s.length, android.text.style.LeadingMarginSpan.Standard::class.java)) s.removeSpan(sp)
+        val k = pageView.viewScale()
+        val xf = p0.optDouble("x_first").toFloat(); val xr = p0.optDouble("x_rest").toFloat()
+        val x0 = minOf(xf, xr)
+        s.setSpan(android.text.style.LeadingMarginSpan.Standard(((xf - x0) * k).toInt(), ((xr - x0) * k).toInt()),
+            0, s.length, android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+    }
+
+    private fun faceFor(p: JSONObject): android.graphics.Typeface {
+        val path = p.optString("font_path", "")
+        val w = p.optInt("weight", 400); val ital = p.optBoolean("italic")
+        val key = "$path|$w|$ital"
+        faceCache[key]?.let { return it }
+        val tf = try {
+            val f = File(path)
+            if (path.isEmpty() || !f.exists()) throw IllegalStateException()
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                val b = android.graphics.Typeface.Builder(f).setTtcIndex(p.optInt("font_index", 0)).setWeight(w).setItalic(ital)
+                if ((p.optJSONArray("font_var")?.length() ?: 0) > 0) b.setFontVariationSettings("'wght' $w")
+                b.build()
+            } else android.graphics.Typeface.createFromFile(f)
+        } catch (_: Exception) {
+            val fam = p.optString("family").lowercase()
+            val base = if ("serif" in fam && "sans" !in fam || "명조" in fam || "바탕" in fam) android.graphics.Typeface.SERIF
+                else android.graphics.Typeface.SANS_SERIF
+            android.graphics.Typeface.create(base, if (w >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        }
+        faceCache[key] = tf
+        return tf
+    }
+
+    /** 글 칸을 문단 자리에 맞춘다(확대·이동 때마다) */
+    private fun layoutPara() {
+        val e = pe ?: return
+        val p0 = peParas.firstOrNull() ?: return
+        val k = pageView.viewScale()
+        val xf = p0.optDouble("x_first").toFloat(); val xr = p0.optDouble("x_rest").toFloat()
+        val x0 = minOf(xf, xr)
+        val right = p0.optDouble("right").toFloat()
+        val size = p0.optDouble("size").toFloat()
+        e.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * k)
+        val fm = e.paint.fontMetrics
+        val pitch = p0.optDouble("pitch").toFloat() * k
+        e.setLineSpacing(maxOf(0f, pitch - (fm.descent - fm.ascent)), 1f)
+        // 아래 끝: 고칠 문단들 가운데 가장 아래(옛 글이 비치지 않게 적어도 그만큼은 덮는다)
+        var bottom = 0f
+        for (p in peParas) p.optJSONArray("bbox")?.let { bottom = maxOf(bottom, it.optDouble(3).toFloat()) }
+        val tl = pageView.pageToView(RectF(x0, p0.optDouble("baseline").toFloat(), right + size * 0.4f, bottom))
+        val lp = e.layoutParams as android.widget.FrameLayout.LayoutParams
+        lp.width = tl.width().toInt().coerceAtLeast(Ui.dpi(a, 40))
+        lp.leftMargin = tl.left.toInt()
+        lp.topMargin = (tl.top + fm.ascent).toInt()
+        e.minHeight = (tl.bottom - lp.topMargin).toInt()
+        e.layoutParams = lp
+        applyIndent(e.text)
+    }
+
+    private fun closePara() {
+        val e = pe ?: return
+        (a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .hideSoftInputFromWindow(e.windowToken, 0)
+        (e.parent as? android.view.ViewGroup)?.removeView(e)
+        pe = null
+        pageView.onViewChanged = null
+    }
+
+    /** 문단 고치기 끝: apply면 바뀐 글을 엔진에 보낸다 */
+    fun finishPara(apply: Boolean) {
+        val e = pe ?: return
+        val txt = e.text.toString().replace("\r", "")
+        val ps = peParas
+        closePara()
+        buildBar()
+        if (!apply || txt == peOrig) return
+        val ids = JSONArray()
+        for (p in ps) p.optJSONArray("ids")?.let { for (i in 0 until it.length()) ids.put(it.getString(i)) }
+        commit(JSONObject().put("op", "para").put("ids", ids).put("text", txt))
     }
 
     private fun item(id: String) = items.firstOrNull { it.optString("id") == id }
@@ -111,6 +319,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
     fun canRedo() = redo.isNotEmpty() && !busy
 
     fun undo() {
+        if (pe != null) { finishPara(false); return }   // 문단 고치는 중이면 되돌리기 = 그 고치기 취소
         if (!canUndo()) return
         redo.add(edits.removeAt(edits.size - 1))
         commit(null)
@@ -317,6 +526,13 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
 
     private fun buildBar() {
         bar.removeAllViews()
+        if (pe != null) {   // 문단 고치는 중: 완료·취소만
+            bar.visibility = View.VISIBLE
+            bar.addView(Ui.text(a, "문단 고치기 — 엔터는 새 문단", 14f, Ui.ON).apply { setPadding(Ui.dpi(a, 6), 0, Ui.dpi(a, 10), 0) })
+            bar.addView(Ui.chip(a, "완료", true) { finishPara(true) }, Ui.lp().apply { marginEnd = Ui.dpi(a, 4) })
+            bar.addView(Ui.chip(a, "취소", false) { finishPara(false) }, Ui.lp())
+            return
+        }
         val s = sel
         if (s == null) {
             bar.visibility = View.GONE
@@ -354,7 +570,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
                 unit = Unit_.BLOCK
                 (if (kind == "frame") null else frameSel(fr))?.let { ra = 0; rb = 0; select(it) }
             }
-            icon(R.drawable.ic_edit, "글 고치기") { if (isGroupSel()) editBlockText() else editText() }
+            icon(R.drawable.ic_edit, "글 고치기(문단째, 워드처럼)") { editParaForSel() }
             icon(R.drawable.ic_font_download, "글꼴") { pickFont() }
             icon(R.drawable.ic_palette, "색") { pickColor(it) }
             icon(R.drawable.ic_text_increase, "크게") { scaleBy(1.1) }

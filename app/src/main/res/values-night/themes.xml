@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 다크 모드: 아주 짙은 회색 바탕 + 베이지 펜(아이콘의 다크 모드판과 같은 색). Ui.kt applyTheme의 NIGHT 색과 맞출 것. -->
+    <style name="Theme.Scan2svg" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#E8DDC7</item>
+        <item name="android:colorPrimary">#232323</item>
+        <item name="android:colorPrimaryDark">#1C1C1C</item>
+        <item name="android:colorBackground">#1C1C1C</item>
+        <item name="android:windowBackground">#1C1C1C</item>
+        <item name="android:statusBarColor">#1C1C1C</item>
+        <item name="android:navigationBarColor">#1C1C1C</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:textColorPrimary">#E8DDC7</item>
+        <item name="android:textColorSecondary">#9E9584</item>
+        <item name="android:colorControlNormal">#9E9584</item>
+        <item name="android:colorControlActivated">#E8DDC7</item>
+        <item name="android:colorControlHighlight">#22E8DDC7</item>
+        <item name="android:alertDialogTheme">@style/Scanote.Dialog</item>
+    </style>
+
+    <style name="Scanote.Dialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#E8DDC7</item>
+        <item name="android:colorBackground">#232323</item>
+        <item name="android:textColorPrimary">#E8DDC7</item>
+        <item name="android:textColorSecondary">#9E9584</item>
+        <item name="android:colorControlNormal">#9E9584</item>
+        <item name="android:colorControlActivated">#E8DDC7</item>
+    </style>
+</resources>

@@ -55,6 +55,7 @@ class ScanCameraActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ui.applyTheme(this)
         window.statusBarColor = Color.BLACK
         auto = getPreferences(MODE_PRIVATE).getBoolean("auto", true)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -62,8 +63,8 @@ class ScanCameraActivity : ComponentActivity() {
         root.addView(preview, FrameLayout.LayoutParams(-1, -1))
         overlay = QuadOverlay(this)
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        hint = Ui.text(this, "종이를 화면에 맞춰 주세요", 17f, Ui.ON_ACCENT, bold = true).apply {
-            background = Ui.round(0xB32A221B.toInt(), Ui.dp(context, 18f), Ui.BRASS, Ui.dpi(context, 1))
+        hint = Ui.text(this, "종이를 화면에 맞춰 주세요", 17f, CAM_INK, bold = true).apply {
+            background = Ui.round(0xCC1C1C1C.toInt(), Ui.dp(context, 18f), CAM_INK, Ui.dpi(context, 1))
             setPadding(Ui.dpi(context, 16), Ui.dpi(context, 8), Ui.dpi(context, 16), Ui.dpi(context, 8))
         }
         root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = Ui.dpi(this@ScanCameraActivity, 24) })
@@ -71,24 +72,23 @@ class ScanCameraActivity : ComponentActivity() {
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xA62A221B.toInt())
+            setBackgroundColor(0xCC1C1C1C.toInt())
             setPadding(Ui.dpi(context, 16), Ui.dpi(context, 12), Ui.dpi(context, 16), Ui.dpi(context, 20))
         }
-        autoBtn = Ui.text(this, "", 15f, Ui.ON_ACCENT, bold = true).apply {
+        autoBtn = Ui.text(this, "", 15f, CAM_INK, bold = true).apply {
             setPadding(Ui.dpi(context, 12), Ui.dpi(context, 10), Ui.dpi(context, 12), Ui.dpi(context, 10))
             setOnClickListener { auto = !auto; getPreferences(MODE_PRIVATE).edit().putBoolean("auto", auto).apply(); showAuto() }
         }
         showAuto()
         bottom.addView(autoBtn, LinearLayout.LayoutParams(0, -2, 1f))
         val shutter = View(this).apply {
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Ui.ON_ACCENT); setStroke(Ui.dpi(context, 5), Ui.BRASS)
-            }
+            // 셔터: 베이지 원 + 손으로 그은 듯한 짙은 테두리(아이콘과 같은 펜 느낌)
+            background = Ui.SketchBox(CAM_INK, 999f, 0xFF1C1C1C.toInt(), Ui.dp(context, 3.5f))
             contentDescription = "찍기"
             setOnClickListener { shoot() }
         }
         bottom.addView(shutter, LinearLayout.LayoutParams(Ui.dpi(this, 72), Ui.dpi(this, 72)))
-        countView = Ui.text(this, "", 15f, Ui.ON_ACCENT, bold = true).apply {
+        countView = Ui.text(this, "", 15f, CAM_INK, bold = true).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             setPadding(Ui.dpi(context, 12), Ui.dpi(context, 10), Ui.dpi(context, 12), Ui.dpi(context, 10))
             setOnClickListener { finishWithShots() }
@@ -398,15 +398,17 @@ class ScanCameraActivity : ComponentActivity() {
             val p = Path().apply {
                 moveTo(q[0], q[1]); lineTo(q[2], q[3]); lineTo(q[4], q[5]); lineTo(q[6], q[7]); close()
             }
-            val col = if (steady) 0xFFE0B84A.toInt() else 0xFFF1E8D6.toInt()   // 멈추면 황금색, 찾는 중엔 상아색
+            val col = if (steady) CAM_INK else 0xFFA79F90.toInt()   // 찾는 중엔 흐린 베이지, 멈추면 밝은 베이지 펜
             fill.color = (col and 0x00FFFFFF) or 0x33000000
             c.drawPath(p, fill)
-            line.color = col
+            line.color = col; line.strokeWidth = if (steady) 8f else 4f
             c.drawPath(p, line)
         }
     }
 
     companion object {
+        /** 카메라 화면은 늘 어둡게: 아이콘 다크 모드판처럼 짙은 회색 + 베이지 펜 */
+        val CAM_INK = 0xFFE8DDC7.toInt()
         const val EXTRA_FILES = "files"
         /** 소리 없이 찍기(카메라 영상에서 한 장). false면 보통 사진 찍기(셔터 소리가 날 수 있다) */
         const val SILENT = true

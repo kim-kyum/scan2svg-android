@@ -149,6 +149,17 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
   요소마다 획 성격(`STYLE`: 종이는 변마다 길게 세 번, 귀퉁이 두 번, 손글씨 한 번, 샤프 단정하게 두 번), 요소마다 따로 난수(한 곳 고쳐도 다른 곳 그대로).
   획은 채운 띠가 아니라 **둥근 끝·꺾임의 진짜 stroke**(띠가 접혀 생기던 흰 구멍 해결), 굵기는 거의 일정(±6%, 시작·끝만 살짝 가늘게).
   **로고만 고칠 때는 미리보기만 보내고 빌드·배포하지 말 것**(사용자 요청).
+- 2026-12-01 0.1.1020 (사용자: "인식은 줄 단위인데 수정은 낱말 단위 → 워드처럼 문서 자체를 편집", "UI·카메라도 로고에 맞게", "로고 배경 아주 옅은 베이지, 다크 모드는 짙은 회색+베이지 그림"):
+  - **문단 고치기(워드처럼)**: 엔진 `edit._paragraphs`가 글상자 줄을 문단으로 나눈다(내어쓰기/들여쓰기, 앞 줄 끝에 다음 줄 첫 낱말이 들어갈
+    자리가 남으면 문단 끝, 빈 줄, 크기 차이, 글머리 `_BULLET`). elements.json에 `paras`(ids·text·x_first·x_rest·right·baseline·pitch·글꼴 경로).
+    새 작업 `{"op":"para","ids":[…],"text":"…\n…"}` = 그 줄들을 지우고 같은 글꼴·크기·너비로 다시 줄바꿈(\n은 새 문단), 줄 수가 바뀌면
+    같은 단(가로로 겹치는)의 아래 요소를 모두 밀고 당기며 글상자의 테두리 상자는 아래 변만 늘인다(`shift_below`). 새 줄 id는 `t5:p{n}.{k}`.
+  - 앱: 고르기 도구에서 글자를 **두 번 톡**(PageView가 직접 잡음) 또는 '글 고치기' → 그 문단 자리에 같은 글꼴(글꼴 파일 직접)·크기·줄 간격·
+    들여쓰기의 EditText가 열림(Editor.openParas, 확대·이동 따라감, 커서·여러 줄 고르기·엔터=새 문단). '완료'/쪽 넘김/화면 나감 = 저장, '취소'·되돌리기 = 버림.
+    문단 정보가 없는 예전 쪽은 처음 열 때 한 번 다시 만든다(refreshThen). 시험: `dev_local\para_test.py`, `para_render.py`.
+  - 색: `Ui.applyTheme`(낮: #F7F2E8 바탕·#1A1A1A 펜 / 밤: #1C1C1C·#E8DDC7), `values-night/themes.xml`, 테두리는 손으로 그은 펜 선 `Ui.SketchBox`.
+    DocActivity는 다크 모드가 바뀌면 recreate(보던 쪽 유지). 아이콘 다크판은 `drawable-night`·`values-night/ic_launcher_colors.xml`.
+    카메라는 늘 어둡게(짙은 회색+베이지 `CAM_INK`, 사각형은 찾는 중 흐린 베이지·멈추면 굵은 베이지).
 - **PC에서 글자까지 시험**: Tesseract 대신 Windows 내장 OCR(한국어)로 `D:\AndroidBuild\dev_local\run_winocr.py <사진> <출력>`(앱 글꼴만 씀).
   ML Kit와 결과가 달라 글자 정확도는 기기에서 확인해야 한다
 - 실제 문제지 사진에서 인식이 아직 많이 부족하다(기울인 수식 글자 A·B가 섞인 줄, 연필 손글씨)

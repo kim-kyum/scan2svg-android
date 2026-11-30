@@ -24,17 +24,97 @@ import java.io.File
 
 /** 화면을 코드로 짜기 위한 작은 도구들(색, 단추, 공유). */
 object Ui {
-    // 앱 아이콘(dev/make_icon.py)과 같은 색: 연한 베이지 종이 + 진한 세피아 잉크 + 바랜 황동. 거의 한 가지 색으로.
-    const val BG = 0xFFEDE5D3.toInt()        // 바탕(종이색 베이지)
-    const val SURFACE = 0xFFE4D9C3.toInt()   // 윗줄·쪽 띠
-    const val SURFACE2 = 0xFFD9CCB1.toInt()  // 단추·칸
-    const val ON = 0xFF3B3024.toInt()        // 글자·아이콘(세피아 잉크)
-    const val DIM = 0xFF7A6A55.toInt()       // 흐린 글자
-    const val ACCENT = 0xFF3A2F27.toInt()    // 켜진 것(만년필 몸통의 진한 갈색)
-    const val ON_ACCENT = 0xFFF7F1E3.toInt() // 켜진 것 위의 글자(상아색)
-    const val DANGER = 0xFF8E3B2E.toInt()
-    const val LINE = 0xFFB4A283.toInt()      // 테두리(가는 갈색 선)
-    const val BRASS = 0xFFB89E6A.toInt()     // 진행 막대 등 금속 빛
+    // 앱 아이콘(dev/make_icon.py)과 같은 색: 낮에는 아주 옅은 베이지 종이 + 검은 펜, 다크 모드에서는 아주 짙은 회색 + 베이지 펜.
+    // 거의 한 가지 색. 테두리는 손으로 그은 듯한 펜 선(SketchBox). 화면을 만들기 전에 applyTheme(ctx)로 낮/밤을 고른다.
+    @JvmField var BG = 0xFFF7F2E8.toInt()        // 바탕(아이콘 바탕과 같은 옅은 베이지)
+    @JvmField var SURFACE = 0xFFF0E9DB.toInt()   // 윗줄·쪽 띠
+    @JvmField var SURFACE2 = 0xFFE7DECB.toInt()  // 단추·칸
+    @JvmField var ON = 0xFF1A1A1A.toInt()        // 글자·아이콘(펜 잉크)
+    @JvmField var DIM = 0xFF6B6459.toInt()       // 흐린 글자
+    @JvmField var ACCENT = 0xFF1A1A1A.toInt()    // 켜진 것: 잉크로 칠함
+    @JvmField var ON_ACCENT = 0xFFF7F2E8.toInt() // 켜진 것 위의 글자
+    @JvmField var DANGER = 0xFF9A2F24.toInt()
+    @JvmField var LINE = 0xFF1A1A1A.toInt()      // 테두리 펜 선
+    @JvmField var BRASS = 0xFF1A1A1A.toInt()     // 진행 막대(잉크색)
+    @JvmField var DESK = 0xFFE4DBC8.toInt()      // 쪽(흰 종이) 둘레
+    @JvmField var NIGHT = false
+
+    fun isNight(ctx: Context) =
+        (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    /** 낮/밤 색을 고른다(각 화면 onCreate 맨 앞에서). */
+    fun applyTheme(ctx: Context) {
+        NIGHT = isNight(ctx)
+        if (NIGHT) {
+            BG = 0xFF1C1C1C.toInt(); SURFACE = 0xFF232323.toInt(); SURFACE2 = 0xFF2C2C2C.toInt()
+            ON = 0xFFE8DDC7.toInt(); DIM = 0xFF9E9584.toInt(); ACCENT = 0xFFE8DDC7.toInt(); ON_ACCENT = 0xFF1C1C1C.toInt()
+            DANGER = 0xFFE09A8C.toInt(); LINE = 0xFFE8DDC7.toInt(); BRASS = 0xFFE8DDC7.toInt(); DESK = 0xFF141414.toInt()
+        } else {
+            BG = 0xFFF7F2E8.toInt(); SURFACE = 0xFFF0E9DB.toInt(); SURFACE2 = 0xFFE7DECB.toInt()
+            ON = 0xFF1A1A1A.toInt(); DIM = 0xFF6B6459.toInt(); ACCENT = 0xFF1A1A1A.toInt(); ON_ACCENT = 0xFFF7F2E8.toInt()
+            DANGER = 0xFF9A2F24.toInt(); LINE = 0xFF1A1A1A.toInt(); BRASS = 0xFF1A1A1A.toInt(); DESK = 0xFFE4DBC8.toInt()
+        }
+    }
+
+    /**
+     * 손으로 그은 펜 선 테두리(아이콘과 같은 느낌): 둥근 사각형을 따라가되 조금 흔들리고,
+     * 한 모서리에서 선 끝이 살짝 삐져나간다. 모양은 크기로 정해지는 난수라 다시 그려도 그대로.
+     */
+    class SketchBox(private val fill: Int, private val radius: Float, private val stroke: Int, private val strokeW: Float) :
+        android.graphics.drawable.Drawable() {
+        private val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = fill }
+        private val pen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = stroke; style = android.graphics.Paint.Style.STROKE; strokeWidth = strokeW
+            strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        private var path = android.graphics.Path()
+        private val rect = android.graphics.RectF()
+
+        override fun onBoundsChange(b: android.graphics.Rect) {
+            super.onBoundsChange(b)
+            val inset = strokeW
+            rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
+            val r = minOf(radius, rect.height() / 2, rect.width() / 2)
+            val rnd = java.util.Random((b.width() * 31 + b.height()).toLong())
+            // 둥근 사각형 둘레를 점으로 따라가며 아주 조금씩 흔든다
+            val pts = ArrayList<FloatArray>()
+            fun arc(cx: Float, cy: Float, a0: Double) {
+                for (k in 0..6) {
+                    val a = a0 + Math.PI / 2 * k / 6
+                    pts.add(floatArrayOf(cx + (r * Math.cos(a)).toFloat(), cy + (r * Math.sin(a)).toFloat()))
+                }
+            }
+            arc(rect.right - r, rect.top + r, -Math.PI / 2)
+            arc(rect.right - r, rect.bottom - r, 0.0)
+            arc(rect.left + r, rect.bottom - r, Math.PI / 2)
+            arc(rect.left + r, rect.top + r, Math.PI)
+            val p = android.graphics.Path()
+            val amp = strokeW * 0.55f
+            var first = true
+            var sx = 0f; var sy = 0f
+            for (q in pts) {
+                val x = q[0] + (rnd.nextFloat() - 0.5f) * amp
+                val y = q[1] + (rnd.nextFloat() - 0.5f) * amp
+                if (first) { p.moveTo(x, y); sx = x; sy = y; first = false } else p.lineTo(x, y)
+            }
+            // 처음 자리를 조금 지나쳐서 끝낸다(펜을 휙 뗀 느낌)
+            p.lineTo(sx + strokeW * 2.2f, sy + (rnd.nextFloat() - 0.5f) * amp)
+            path = p
+        }
+
+        override fun draw(c: android.graphics.Canvas) {
+            if (android.graphics.Color.alpha(fill) > 0) {
+                val r = minOf(radius, rect.height() / 2, rect.width() / 2)
+                c.drawRoundRect(rect, r, r, fillPaint)
+            }
+            if (strokeW > 0) c.drawPath(path, pen)
+        }
+        override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; pen.alpha = alpha }
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) { fillPaint.colorFilter = cf; pen.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
 
     /** 제목에 쓰는 바탕체(명조) 느낌 글꼴 */
     val SERIF_BOLD: Typeface get() = Typeface.create(Typeface.SERIF, Typeface.BOLD)
@@ -42,10 +122,10 @@ object Ui {
     fun dp(ctx: Context, v: Float) = v * ctx.resources.displayMetrics.density
     fun dpi(ctx: Context, v: Int) = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
 
-    fun round(color: Int, radius: Float, stroke: Int = 0, strokeW: Int = 0) = GradientDrawable().apply {
-        setColor(color); cornerRadius = radius
-        if (strokeW > 0) setStroke(strokeW, stroke)
-    }
+    /** 둥근 칸. 테두리가 있으면 손으로 그은 펜 선(SketchBox)으로. */
+    fun round(color: Int, radius: Float, stroke: Int = 0, strokeW: Int = 0): android.graphics.drawable.Drawable =
+        if (strokeW > 0) SketchBox(color, radius, stroke, strokeW * 1.35f)
+        else GradientDrawable().apply { setColor(color); cornerRadius = radius }
 
     fun text(ctx: Context, s: String, size: Float = 15f, color: Int = ON, bold: Boolean = false) = TextView(ctx).apply {
         text = s; textSize = size; setTextColor(color)

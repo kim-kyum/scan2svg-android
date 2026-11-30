@@ -194,7 +194,9 @@ print(f"scale {k:.3f} (circle {R_FIT / R:.3f}, square {SQ_FIT / M:.3f})")
 def pd(pts, closed):
     return "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in pts) + ("Z" if closed else "")
 
-BW_BG, BW_INK = "#FFFFFF", "#111111"   # 기본 아이콘: 흰 바탕에 검은 선(사용자가 고른 흑백판)
+BW_BG, BW_INK = "#F7F2E8", "#1A1A1A"   # 기본 아이콘: 아주 옅은 베이지 바탕에 검은 선
+NIGHT_BG, NIGHT_INK = "#1C1C1C", "#E8DDC7"   # 다크 모드: 아주 짙은 회색 바탕에 베이지 그림(values-night·drawable-night)
+DAY_BG, DAY_INK = BW_BG, BW_INK
 
 # ---- 흑백판: 흐릿한 펜으로 휙휙 그은 스케치 ----
 # 모든 선(종이·귀퉁이·손글씨·샤프 윤곽)을 빠르게 그은 펜 획으로: 가늘고, 굵기가 고르지 않고(누르기 시작 → 가운데 → 끝을 휙 빼며 가늘어짐),
@@ -403,6 +405,14 @@ write(os.path.join("drawable-anydpi-v26", "ic_launcher.xml"),
       '    <foreground android:drawable="@drawable/ic_launcher_fg" />\n'
       '    <monochrome android:drawable="@drawable/ic_launcher_mono" />\n'
       '</adaptive-icon>\n')
+# 다크 모드판: 같은 획을 색만 바꿔서(샤프 속 흰 채움도 바탕색으로)
+BW_BG, BW_INK = NIGHT_BG, NIGHT_INK
+write(os.path.join("drawable-night", "ic_launcher.xml"), vector(True, bw=True))
+write(os.path.join("drawable-night", "ic_launcher_fg.xml"), vector(False, bw=True))
+write(os.path.join("values-night", "ic_launcher_colors.xml"),
+      '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+      f'    <color name="ic_launcher_bg">{NIGHT_BG}</color>\n</resources>\n')
+BW_BG, BW_INK = DAY_BG, DAY_INK
 
 # ---- 미리보기 PNG ----
 def hexc(h): h = h.lstrip("#"); return tuple(int(h[i:i + 2], 16) for i in (4, 2, 0))
@@ -447,9 +457,11 @@ def masked(img, kind):
     out = (img * a + out * (1 - a)).astype(np.uint8)
     return out[c - r - 20:c + r + 20, c - r - 20:c + r + 20]
 
-full = render(True)                              # 기본: 흑백판
+full = render(True)                              # 기본: 낮(옅은 베이지 바탕)
 sq, ci = masked(full, "squircle"), masked(full, "circle")
-mo = masked(render(), "circle")                  # 비교용: 베이지 색판
+BW_BG, BW_INK = NIGHT_BG, NIGHT_INK
+mo = masked(render(True), "squircle")            # 다크 모드
+BW_BG, BW_INK = DAY_BG, DAY_INK
 h = sq.shape[0]
 pad = np.full((h, 170, 3), 70, np.uint8)
 pad[30:126, 37:133] = cv2.resize(sq, (96, 96), interpolation=cv2.INTER_AREA)

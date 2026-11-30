@@ -34,6 +34,7 @@ import java.util.concurrent.Executors
 class DocActivity : Activity(), Engine.Listener, PageView.Callback {
     private lateinit var doc: Doc
     private var index = 0
+    private var night = false
     private lateinit var pageView: PageView
     private lateinit var status: TextView
     private lateinit var counter: TextView
@@ -58,7 +59,10 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ui.applyTheme(this)
+        night = Ui.NIGHT
         window.statusBarColor = Ui.BG
+        window.navigationBarColor = Ui.BG
         val id = intent.getStringExtra(EXTRA_DOC)
         val d = id?.let { Store.get(this, it) }
         if (d == null) { finish(); return }
@@ -67,7 +71,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         getPreferences(MODE_PRIVATE).getString("pendingPhoto", null)?.let { if (pendingPhoto == null) pendingPhoto = File(it) }
         buildUi()
         restoreTools()
-        showPage(0)
+        showPage(savedInstanceState?.getInt("index", 0) ?: 0)
         if (savedInstanceState == null) when (intent.getStringExtra(EXTRA_START)) {
             START_CAMERA -> takePhoto()
             START_IMPORT -> importPhotos()
@@ -81,6 +85,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         pendingPhoto?.let { out.putString("pendingPhoto", it.absolutePath) }
+        out.putInt("index", index)
     }
 
     override fun onResume() {
@@ -93,6 +98,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
     override fun onPause() {
         super.onPause()
         Engine.removeListener(this)
+        if (::editor.isInitialized) editor.finishPara(true)   // 고치던 문단은 저장
         saveInkNow()
         saveTools()
     }
@@ -184,7 +190,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         frame.addView(pageView, FrameLayout.LayoutParams(-1, -1))
         editor = Editor(this, pageView, editBar) { msg -> busyMsg = msg; updateStatus(); updateUndo() }
         statusBox = Ui.col(ctx).apply {
-            background = Ui.round(0xF2F4EDDF.toInt(), Ui.dp(ctx, 12f), Ui.LINE, Ui.dpi(ctx, 1))
+            background = Ui.round((Ui.SURFACE and 0x00FFFFFF) or 0xF2000000.toInt(), Ui.dp(ctx, 12f), Ui.LINE, Ui.dpi(ctx, 1))
             setPadding(Ui.dpi(ctx, 12), Ui.dpi(ctx, 6), Ui.dpi(ctx, 12), Ui.dpi(ctx, 6))
         }
         status = Ui.text(ctx, "", 13f)
@@ -476,6 +482,8 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // 다크 모드를 켜고 끄면 색을 다시 골라 화면을 새로 만든다(보던 쪽은 onSaveInstanceState로 이어짐)
+        if (Ui.isNight(this) != night) { recreate(); return }
         // 폴드를 접거나 펴면 화면 너비가 바뀐다: 윗줄과 쪽 띠를 다시 늘어놓는다
         if (::topBox.isInitialized) { layoutTop(); applyDock(); onSelectionChanged(selCount) }
     }
@@ -787,6 +795,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
     override fun onSelectTap(x: Float, y: Float) = editor.tap(x, y)
     override fun onSelectDrag(x0: Float, y0: Float, x1: Float, y1: Float, done: Boolean) = editor.drag(x0, y0, x1, y1)
     override fun onSelectMoved(dx: Float, dy: Float) = editor.moved(dx, dy)
+    override fun onSelectDoubleTap(x: Float, y: Float) = editor.editAt(x, y)
 
     private fun saveTools() {
         getPreferences(MODE_PRIVATE).edit()
