@@ -141,7 +141,7 @@ def cone_w(s):                # 원뿔: 슬리브 끝에서 몸통까지 살짝 
     a = (s - SLEEVE) / (CONE - SLEEVE)
     return CONE_W0 + (HW - CONE_W0) * a ** 1.35
 cone_s = np.linspace(SLEEVE, CONE, 14)
-CAP_W = HW * 0.93
+CAP_W = HW                    # 끝마개도 몸통과 같은 굵기(굵기가 중간에 바뀌지 않게)
 outline_half = ([(0, LEAD_W * 0.6), (LEAD, LEAD_W), (LEAD, SLEEVE_W), (SLEEVE, SLEEVE_W)]
                 + [(s, cone_w(s)) for s in cone_s]
                 + [(BODY_END, HW), (BODY_END, CAP_W), (CAP_END - CHAMF, CAP_W), (CAP_END, CAP_W - CHAMF)])
@@ -156,10 +156,12 @@ add([at(s, cone_w(s)) for s in cone_s] + [at(s, -cone_w(s)) for s in cone_s[::-1
 add(band(CONE, BODY_END, HW), BODY, sw=PW)
 add([at(BODY_END, CAP_W), at(CAP_END - CHAMF, CAP_W), at(CAP_END, CAP_W - CHAMF),
      at(CAP_END, -(CAP_W - CHAMF)), at(CAP_END - CHAMF, -CAP_W), at(BODY_END, -CAP_W)], BODY, sw=PW)
-# 클립: 뒤끝 쪽에서 몸통을 따라 내려오는 가는 판(몸통에 붙은 채로, 아래 끝만 살짝 둥글게)
-CLIP0, CLIP1, CLIP_T = 27.5, BODY_END + 1.6, 0.5
-clip = [at(CLIP1, CAP_W), at(CLIP1, CAP_W + CLIP_T), at(CLIP0 + 0.5, HW + CLIP_T),
-        at(CLIP0, HW + CLIP_T * 0.5), at(CLIP0 + 0.3, HW)]
+# 클립: 몸통에서 띄운 가는 판. 위끝(뒤끝 가까이)만 몸통에 붙고, 나머지는 몸통과 틈을 둔다.
+# 몸통 굵기는 클립 앞뒤로 그대로(클립은 몸통 밖에 따로 그린다).
+CLIP0, CLIP1, CLIP_GAP, CLIP_T = 27.0, CAP_END - CHAMF - 0.4, 0.95, 0.5
+CW0, CW1 = HW + CLIP_GAP, HW + CLIP_GAP + CLIP_T
+clip = [at(CLIP0 + 0.3, CW0), at(CLIP1 - 1.0, CW0), at(CLIP1 - 1.0, HW - 0.1), at(CLIP1, HW - 0.1),
+        at(CLIP1, CW1), at(CLIP0 + 0.4, CW1), at(CLIP0, CW0 + CLIP_T * 0.5)]
 add(clip, BRASS, INK, 0.3)
 
 # 종이 윗변이 펜과 겹치는 곳(펜 끝에서 얼마나): 클립과 겹치지 않는지 확인용
@@ -187,6 +189,104 @@ def pd(pts, closed):
 
 BW_BG, BW_INK = "#FFFFFF", "#111111"   # 기본 아이콘: 흰 바탕에 검은 선(사용자가 고른 흑백판)
 
+# ---- 흑백판: 거친 스케치처럼 ----
+# 선은 손으로 여러 번 그은 연필 선처럼(흔들림·필압·모서리에서 삐져나감·두 번 긋기), 채움(샤프)은 가장자리만 거칠게.
+# 모두 채운 다각형으로 바꿔 VectorDrawable에 그대로 넣는다. 샤프 안쪽에는 아무것도 그리지 않는다.
+SK = np.random.default_rng(11)
+
+def resample(pts, closed, step):
+    P = np.array(pts, float)
+    if closed: P = np.vstack([P, P[:1]])
+    seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
+    L = np.concatenate([[0], np.cumsum(seg)])
+    if L[-1] < 1e-6: return P, L
+    m = max(3, int(L[-1] / step) + 1)
+    q = np.linspace(0, L[-1], m)
+    return np.stack([np.interp(q, L, P[:, 0]), np.interp(q, L, P[:, 1])], 1), q
+
+def normals(P):
+    t = np.gradient(P, axis=0)
+    t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9
+    return np.stack([-t[:, 1], t[:, 0]], 1), t
+
+def wobble(q, amp_lo, amp_hi):
+    a = np.zeros_like(q)
+    for wl, amp in ((7.0, amp_lo), (3.1, amp_lo * 0.6), (1.1, amp_hi), (0.55, amp_hi * 0.7)):
+        a += amp * np.sin(q * 2 * math.pi / wl + SK.uniform(0, 6.3))
+    return a
+
+def ribbon(P, q, w, amp_lo, amp_hi, over=0.0, taper=1.2):
+    # 끝을 접선 방향으로 늘려(삐져나감) 흔들고, 필압에 따라 굵기를 바꾼 띠
+    if over > 0:
+        N0, T0 = normals(P)
+        e0 = over * SK.uniform(0.5, 1.2); e1 = over * SK.uniform(0.5, 1.2)
+        P = np.vstack([P[0] - T0[0] * e0, P, P[-1] + T0[-1] * e1])
+        P, q = resample(P, False, 0.4)
+    N, _ = normals(P)
+    P = P + N * wobble(q, amp_lo, amp_hi)[:, None]
+    N, _ = normals(P)
+    L = q[-1]
+    press = 0.78 + 0.3 * np.sin(q * 2 * math.pi / SK.uniform(5, 9) + SK.uniform(0, 6.3))
+    end = np.clip(np.minimum(q, L - q) / taper, 0.25, 1.0)
+    half = w * press * end / 2
+    return np.vstack([P + N * half[:, None], (P - N * half[:, None])[::-1]])
+
+def split_corners(P, closed, ang=38):
+    # 모서리(꺾임이 큰 곳)마다 끊어서 한 획씩
+    P2, _ = resample(P, closed, 0.4)
+    if closed: P2 = P2[:-1]
+    n_ = len(P2); cut = []
+    for i in range(n_):
+        if not closed and (i == 0 or i == n_ - 1): continue
+        a = P2[i] - P2[i - 1]; b = P2[(i + 1) % n_] - P2[i]
+        c_ = np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9)
+        if math.degrees(math.acos(max(-1, min(1, c_)))) > ang: cut.append(i)
+    if not cut: return [np.vstack([P2, P2[:1]]) if closed else P2]
+    pieces = []
+    if closed:
+        for j, i0 in enumerate(cut):
+            i1 = cut[(j + 1) % len(cut)]
+            idx = list(range(i0, i1 + 1)) if i1 > i0 else list(range(i0, n_)) + list(range(0, i1 + 1))
+            pieces.append(P2[idx])
+    else:
+        b = [0] + cut + [n_ - 1]
+        for i0, i1 in zip(b[:-1], b[1:]): pieces.append(P2[i0:i1 + 1])
+    return [p for p in pieces if len(p) > 2]
+
+def jitter_fill(pts, sw, amp):
+    P, q = resample(pts, True, 0.3)
+    P = P[:-1]; q = q[:-1]
+    area = 0.5 * np.sum(P[:, 0] * np.roll(P[:, 1], -1) - np.roll(P[:, 0], -1) * P[:, 1])
+    N, _ = normals(np.vstack([P[-1:], P, P[:1]]))
+    N = N[1:-1] * (1 if area > 0 else -1)
+    return P - N * (sw / 2 + wobble(q, amp, amp * 0.4))[:, None]
+
+sk_shapes = []
+def sk_add(pts, fill=True, mono=True, **kw):
+    sk_shapes.append(dict(fill=BW_INK if fill else None, stroke=None, sw=0, pts=np.array(pts), closed=True, mono=mono, **kw))
+for sh in shapes:
+    if sh["mono"] == "halo":
+        sk_shapes.append(sh); continue
+    if not sh["mono"]: continue
+    outline_only = sh["mono"] == "line" or not sh["fill"]
+    if outline_only and sh["stroke"] and sh["sw"] > 0:
+        w = sh["sw"]
+        if sh["closed"] or sh["sw"] >= W_OUT * 0.9:             # 종이·말린 귀퉁이: 모서리마다 끊고 두 번 긋기
+            for piece in split_corners(sh["pts"], sh["closed"]):
+                P, q = resample(piece, False, 0.4)
+                sk_add(ribbon(P, q, w * 1.0, 0.24, 0.03, over=1.2))
+                P2 = P + SK.normal(0, 0.3, 2)                    # 두 번째 획: 살짝 어긋나게, 가늘게
+                sk_add(ribbon(P2, q, w * 0.45, 0.32, 0.04, over=1.9))
+                if len(P) > 12 and SK.random() < 0.7:            # 세 번째 획: 일부만 덧긋기
+                    a0 = SK.integers(0, len(P) // 2); a1 = min(len(P), a0 + SK.integers(len(P) // 4, len(P) // 2 + 2))
+                    P3 = P[a0:a1] + SK.normal(0, 0.35, 2)
+                    if len(P3) > 3: sk_add(ribbon(P3, q[a0:a1] - q[a0], w * 0.35, 0.3, 0.04, over=0.8))
+        else:                                                    # 손글씨: 한 번, 흔들림은 작게
+            P, q = resample(sh["pts"], False, 0.3)
+            sk_add(ribbon(P, q, w * 1.2, 0.05, 0.035, taper=0.6))
+    elif sh["fill"]:                                             # 샤프(채움): 가장자리만 거칠게
+        sk_add(jitter_fill(sh["pts"], sh["sw"] if sh["stroke"] else 0, 0.05))
+
 def vector(include_bg, mono=False, bw=False):
     # bw: 흑백판(색 아이콘의 "단색에 들어가는 도형"만, 검은색으로)
     ink = "#000000" if mono else BW_INK
@@ -198,7 +298,7 @@ def vector(include_bg, mono=False, bw=False):
          '    android:viewportWidth="108"', '    android:viewportHeight="108">']
     if include_bg:
         s.append(f'    <path android:fillColor="{BW_BG if bw else BG}" android:pathData="M0,0h108v108h-108z" />')
-    for sh in shapes:
+    for sh in (sk_shapes if one else shapes):
         if sh["mono"] == "halo":
             if bw: s.append(f'    <path android:strokeColor="{BW_BG}" android:strokeWidth="{sh["sw"]:.2f}" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="{pd(sh["pts"], sh["closed"])}" />')
             continue
@@ -238,7 +338,7 @@ SC = 10; Z = 108 * SC
 def ip(pts): return np.round(np.array(pts) * SC * 16).astype(np.int32)
 def render(mono=False):     # mono=True: 흑백판(기본 아이콘)
     img = np.zeros((Z, Z, 3), np.uint8); img[:] = hexc(BW_BG if mono else BG)
-    for sh in shapes:
+    for sh in (sk_shapes if mono else shapes):
         if sh["mono"] == "halo":
             if mono: cv2.polylines(img, [ip(sh["pts"])], sh["closed"], hexc(BW_BG), max(1, int(round(sh["sw"] * SC))), cv2.LINE_AA, shift=4)
             continue
