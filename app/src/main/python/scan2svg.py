@@ -3846,7 +3846,45 @@ def prepare(src, max_side=2400, do_rectify=True):
         flat = refine_geometry(flat)
     if COVER_STAPLES and do_rectify:  # 찍은 종이에만(불러온 PDF에는 스테이플러가 없다)
         flat = cover_staples_holes(flat)
+    if UPSCALE_SMALL:
+        flat = upscale_small_text(flat)
     return flat, page_mm, found
+
+
+UPSCALE_SMALL = True  # 글자가 작게 찍힌 사진은 키워서 처리한다(메신저로 받아 줄어든 사진, 멀리서 찍은 두 쪽 등)
+
+
+def text_char_px(flat):
+    """글자 높이(px) 어림: 밝기 문턱으로 잉크 조각을 나눠, 글자 크기 조각들의 높이(상위 사분위). 근거가 부족하면 None.
+    한글은 한 글자가 여러 조각(ㅎ·ㅏ·ㄴ)으로 나뉘므로 가운데값 대신 75% 값을 쓴다."""
+    g = cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY)
+    th = cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 25, 15)
+    n, cc, st, _ = cv2.connectedComponentsWithStats(th, 8)
+    h, w, a = st[1:, 3], st[1:, 2], st[1:, 4]
+    sel = (h >= 4) & (h <= 200) & (w >= 2) & (w <= 3 * h) & (a >= 6)
+    if sel.sum() < 60:
+        return None
+    return float(np.percentile(h[sel], 75))
+
+
+def upscale_small_text(flat, target=22.0, max_scale=3.0, max_side=4200):
+    """글자 높이가 target보다 많이 작으면(1.3배 넘게) 사진을 키운다: 고차 보간(바이큐빅) + 약한 선명화.
+    정보가 늘지는 않지만, OCR과 글꼴 대조·윤곽 따기가 픽셀이 너무 적어 뭉개지는 것을 막는다."""
+    try:
+        cpx = text_char_px(flat)
+        if cpx is None or cpx <= 0:
+            return flat
+        k = min(max_scale, target / cpx, max_side / max(flat.shape[:2]))
+        if k < 1.3:
+            return flat
+        up = cv2.resize(flat, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)
+        blur = cv2.GaussianBlur(up, (0, 0), 0.8 * k)
+        up = cv2.addWeighted(up, 1.5, blur, -0.5, 0)  # 키우며 무뎌진 획 가장자리를 조금 세운다
+        log(f"    작은 글자(약 {cpx:.0f}px) → 사진을 {k:.1f}배 키워 처리 {flat.shape[1]}x{flat.shape[0]} → {up.shape[1]}x{up.shape[0]}")
+        return up
+    except Exception as e:
+        log(f"    (작은 사진 키우기 실패: {e})")
+        return flat
 
 
 _LAST_HOW = ""

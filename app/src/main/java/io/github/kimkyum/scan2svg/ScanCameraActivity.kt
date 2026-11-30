@@ -123,14 +123,24 @@ class ScanCameraActivity : ComponentActivity() {
                     .setAspectRatioStrategy(androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                     .setResolutionStrategy(androidx.camera.core.resolutionselector.ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
                     .build()
-                val cap = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                    .setResolutionSelector(sel).setTargetRotation(rot).build()
-                val an = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .setTargetResolution(android.util.Size(640, 480)).build()
-                an.setAnalyzer(analysisPool) { img -> analyze(img) }
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, cap, an)
-                capture = cap
+                if (SILENT) {
+                    // 소리 없이 찍기: 한국에서 산 폰은 '사진 찍기'에 셔터 소리가 시스템에서 강제로 난다.
+                    // 그래서 사진 찍기 대신, 카메라가 계속 보내는 영상(가장 큰 크기)에서 한 장을 떼어 JPEG로 저장한다
+                    val an = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setResolutionSelector(sel).build()
+                    an.setAnalyzer(analysisPool) { img -> analyze(img) }
+                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, an)
+                } else {
+                    val cap = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                        .setResolutionSelector(sel).setTargetRotation(rot).build()
+                    @Suppress("DEPRECATION")
+                    val an = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setTargetResolution(android.util.Size(640, 480)).build()
+                    an.setAnalyzer(analysisPool) { img -> analyze(img) }
+                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, cap, an)
+                    capture = cap
+                }
             } catch (e: Exception) {
                 Ui.toast(this, "카메라를 열지 못했습니다: $e")
                 setResult(RESULT_FIRST_USER); finish()
@@ -139,9 +149,16 @@ class ScanCameraActivity : ComponentActivity() {
     }
 
     /** 미리보기 한 장에서 종이 모서리를 찾는다(밝은 종이 영역 → 네 극점). 화면 좌표로 바꿔 덮개에 그린다. */
+    @Volatile private var grabTo: File? = null
+
     private fun analyze(img: ImageProxy) {
         try {
             val rot = img.imageInfo.rotationDegrees
+            grabTo?.let { f ->
+                grabTo = null
+                val ok = try { YuvJpeg.save(img, f, rot); true } catch (e: Throwable) { false }
+                runOnUiThread { if (ok) onSaved(f) else { busy = false; Ui.toast(this, "찍지 못했습니다") } }
+            }
             val q = PaperFinder.find(img)  // 사진(센서 방향) 좌표 [x0,y0,…] 0..1
             val vw = overlay.width.toFloat(); val vh = overlay.height.toFloat()
             val iw0 = img.width.toFloat(); val ih0 = img.height.toFloat()
@@ -192,22 +209,30 @@ class ScanCameraActivity : ComponentActivity() {
         if (auto && steady && !edge && !busy && changed && System.currentTimeMillis() - lastShotAt > 1500) shoot()
     }
 
+    private fun onSaved(f: File) {
+        busy = false
+        shots.add(f.absolutePath)
+        lastShotAt = System.currentTimeMillis()
+        lastShotQuad = overlay.quad?.copyOf()
+        recent.clear()
+        updateCount()
+        hint.text = "${shots.size}장 찍음 — 다음 장을 놓으세요"
+    }
+
     private fun shoot() {
-        val cap = capture ?: return
         if (busy) return
+        val f = File(File(cacheDir, "camera").apply { mkdirs() }, "scan_${System.currentTimeMillis()}.jpg")
+        if (SILENT) {  // 다음에 들어오는 영상 한 장을 저장한다(소리 없음)
+            busy = true
+            overlay.flash()
+            grabTo = f
+            return
+        }
+        val cap = capture ?: return
         busy = true
         overlay.flash()
-        val f = File(File(cacheDir, "camera").apply { mkdirs() }, "scan_${System.currentTimeMillis()}.jpg")
         cap.takePicture(ImageCapture.OutputFileOptions.Builder(f).build(), androidx.core.content.ContextCompat.getMainExecutor(this@ScanCameraActivity), object : ImageCapture.OnImageSavedCallback {
-            override fun onImageSaved(o: ImageCapture.OutputFileResults) {
-                busy = false
-                shots.add(f.absolutePath)
-                lastShotAt = System.currentTimeMillis()
-                lastShotQuad = overlay.quad?.copyOf()
-                recent.clear()
-                updateCount()
-                hint.text = "${shots.size}장 찍음 — 다음 장을 놓으세요"
-            }
+            override fun onImageSaved(o: ImageCapture.OutputFileResults) = onSaved(f)
 
             override fun onError(e: ImageCaptureException) {
                 busy = false
@@ -258,6 +283,45 @@ class ScanCameraActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_FILES = "files"
+        /** 소리 없이 찍기(카메라 영상에서 한 장). false면 보통 사진 찍기(셔터 소리가 날 수 있다) */
+        const val SILENT = true
+    }
+}
+
+/** 카메라 영상 한 장(YUV_420_888)을 JPEG 파일로. 회전은 EXIF에 적는다(엔진·보기 모두 EXIF를 따른다). */
+object YuvJpeg {
+    fun save(img: ImageProxy, f: File, rotation: Int) {
+        val w = img.width; val h = img.height
+        val nv21 = ByteArray(w * h * 3 / 2)
+        val y = img.planes[0]; val u = img.planes[1]; val v = img.planes[2]
+        // 밝기(Y): 줄 간격(rowStride)을 건너뛰며 복사
+        val yb = y.buffer; val yr = y.rowStride; val yp = y.pixelStride
+        var o = 0
+        for (r in 0 until h) {
+            if (yp == 1) { yb.position(r * yr); yb.get(nv21, o, w); o += w }
+            else for (c in 0 until w) nv21[o++] = yb.get(r * yr + c * yp)
+        }
+        // 색(V,U 번갈아 = NV21)
+        val ub = u.buffer; val vb = v.buffer
+        val ur = u.rowStride; val up = u.pixelStride; val vr = v.rowStride; val vp = v.pixelStride
+        for (r in 0 until h / 2) for (c in 0 until w / 2) {
+            nv21[o++] = vb.get(r * vr + c * vp)
+            nv21[o++] = ub.get(r * ur + c * up)
+        }
+        f.outputStream().use { out ->
+            android.graphics.YuvImage(nv21, android.graphics.ImageFormat.NV21, w, h, null)
+                .compressToJpeg(android.graphics.Rect(0, 0, w, h), 95, out)
+        }
+        val ori = when (rotation) {
+            90 -> android.media.ExifInterface.ORIENTATION_ROTATE_90
+            180 -> android.media.ExifInterface.ORIENTATION_ROTATE_180
+            270 -> android.media.ExifInterface.ORIENTATION_ROTATE_270
+            else -> android.media.ExifInterface.ORIENTATION_NORMAL
+        }
+        android.media.ExifInterface(f.absolutePath).apply {
+            setAttribute(android.media.ExifInterface.TAG_ORIENTATION, ori.toString())
+            saveAttributes()
+        }
     }
 }
 
