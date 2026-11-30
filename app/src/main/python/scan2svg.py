@@ -2644,7 +2644,7 @@ def rescue(fits, faces, lang, stats, good=0.93):
             use[f.result["face"]] += len(f.text)
     doc = [fc for fc, _ in sorted(use.items(), key=lambda kv: -kv[1])[:8]]
     try:
-        variants = ocr_variants([f.soft for f in todo], lang)
+        variants = ocr_variants([getattr(f, "ocr_img", f.soft) for f in todo], lang)
     except Exception as e:
         log(f"    ! 다시 읽기 실패({type(e).__name__})")
         return
@@ -2778,6 +2778,7 @@ def decide_locl(fits):
 
 
 LAYOUT_SNAP = True
+SMALL_TEXT_PX = 26  # 이보다 낮은 줄은 OCR에 밝기 그림을 준다(색으로 뽑은 잉크는 작으면 뭉개진다)
 BLOCK_UNIFY = True  # 한 글상자 안의 줄은 글꼴·크기·색을 맞춘다(분명히 다를 때만 따로)
 HAND_SPLIT = True
 
@@ -4106,6 +4107,7 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
         log(f"    빈칸 손글씨: 밑줄 위 조각 {len(hand_ids)}개를 글자 줄에서 뺌")
     stats["blank_fill_parts"] = int(len(hand_ids))
     pre = []
+    gray_full = cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY)  # 작은 글자 줄의 OCR용
     for ln in find_text_lines(cmap, comps, cand, H, W, u):
         x0, y0, x1, y1 = ln["box"]
         ids = ln["ids"]
@@ -4169,9 +4171,18 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
         if not pal_thick[ink_label - 1] and pal_bgr[ink_label - 1].any():
             full = max(1.0, float(np.percentile(proj[m], 97)))
         soft = np.clip(proj / full, 0, 1) * cv2.dilate(m.astype(np.uint8), np.ones((5, 5), np.uint8))
-        pre.append(dict(ids=ids, box=ln["box"], bg=bg, ink_label=ink_label, soft=soft.astype(np.float32), mask=m))
+        ocr_img = soft
+        if bg == 0 and (y1 - y0) < SMALL_TEXT_PX:
+            # 작게 찍힌 줄(줄 높이 26px 미만): 색으로 뽑은 잉크 그림은 JPEG 색 번짐 때문에 획이 뭉개져 OCR이 못 읽는다
+            # → OCR에는 밝기만으로 만든 그림(대비만 늘림)을 준다. 글꼴 맞추기에는 그대로 soft를 쓴다
+            gcrop = gray_full[y0:y1, x0:x1].astype(np.float32)
+            lo, hi = float(np.percentile(gcrop, 2)), float(np.percentile(gcrop, 98))
+            if hi - lo > 30:
+                ocr_img = np.clip((hi - gcrop) / (hi - lo), 0, 1)
+        pre.append(dict(ids=ids, box=ln["box"], bg=bg, ink_label=ink_label, soft=soft.astype(np.float32), mask=m,
+                        ocr_img=ocr_img.astype(np.float32)))
     try:
-        words, ocr_sheet = ocr_rows([p_["soft"] for p_ in pre], lang) if pre else ([], None)
+        words, ocr_sheet = ocr_rows([p_["ocr_img"] for p_ in pre], lang) if pre else ([], None)
     except Exception as e:  # Tesseract가 없거나 언어 데이터가 없을 때: 글자도 도형(경로)으로 남긴다
         log(f"    ! OCR 실패({type(e).__name__}: {str(e)[:80]}) → 글자는 경로로 처리합니다")
         words, ocr_sheet = [[] for _ in pre], None
@@ -4190,6 +4201,7 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
             ws, conf = [], 0.0  # 첫 OCR이 못 읽은 줄: 아래 '다시 읽기'에서 한 번 더 기회를 준다
         f = LineFit(" ".join(w["text"] for w in ws), [w["text"] for w in ws], p_["soft"], p_["box"][0], p_["box"][1])
         f.ids, f.bg, f.ink_label, f.conf, f.mask, f.result = p_["ids"], p_["bg"], p_["ink_label"], conf, p_["mask"], None
+        f.ocr_img = p_["ocr_img"]
         f.amp_free = bool(not pal_thick[f.ink_label - 1] and pal_bgr[f.ink_label - 1].any())
         fits_all.append(f)
     fits = [f for f in fits_all if f.text]
@@ -4294,7 +4306,7 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
         sel = np.isin(sub, ids_c)
         labels[f.y0:f.y0 + f.H, f.x0:f.x0 + f.W][sel] = f.bg
     # 글자가 너무 작게 찍혔으면 닮은 글자(활/할, 천/전)를 겹쳐 보기로 가려낼 수 없다. 점수는 높게 나오므로 따로 알린다
-    hs = sorted(el["fit"].H for el in texts)
+    hs = sorted(el["fit"].H for el in texts) or sorted(f.H for f in fits_all)  # 글자로 바꾼 줄이 없으면 모든 줄로
     stats["median_text_px"] = int(hs[len(hs) // 2]) if hs else None
     stats["low_resolution"] = bool(hs and hs[len(hs) // 2] < 28)
     if stats["low_resolution"]:

@@ -250,6 +250,9 @@ object Engine {
                     page.status = Page.STATUS_DONE
                     if (page.kind == Page.KIND_PDF) page.bg = Page.BG_VECTOR   // 재구성한 PDF 쪽은 재구성 보기로
                     page.message = "완료 — 글자 ${page.textLines}줄 (${"%.0f".format(page.seconds)}초)"
+                    val linePx = st.optInt("median_text_px", 0)
+                    if (st.optBoolean("low_resolution") && linePx > 0)
+                        page.message += " · 글자가 작게 찍혀(줄 높이 ${linePx}px) 잘 못 읽었어요. 원본 화질 사진을 쓰거나 더 가까이서 찍어 주세요(메신저로 받은 사진은 줄어 있어요)"
                 } else {
                     page.status = Page.STATUS_FAILED
                     page.message = "변환 실패: " + r.optString("error")

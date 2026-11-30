@@ -118,7 +118,13 @@ class ScanCameraActivity : ComponentActivity() {
                 val provider = fut.get()
                 @Suppress("DEPRECATION") val rot = windowManager.defaultDisplay.rotation
                 val pv = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
-                val cap = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setTargetRotation(rot).build()
+                // 찍는 사진은 카메라가 낼 수 있는 가장 큰 크기로(작으면 글자를 못 읽는다). 4:3이 센서 전체를 쓴다
+                val sel = androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(androidx.camera.core.resolutionselector.ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                    .build()
+                val cap = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .setResolutionSelector(sel).setTargetRotation(rot).build()
                 val an = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setTargetResolution(android.util.Size(640, 480)).build()
                 an.setAnalyzer(analysisPool) { img -> analyze(img) }
