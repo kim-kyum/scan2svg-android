@@ -25,9 +25,9 @@ BRASS_HI = "#EADDBD"
 W_OUT, W_IN, W_FINE = 1.25, 0.75, 0.45   # 선 굵기: 바깥 테두리 / 안쪽 / 아주 가는 선
 
 shapes = []  # dict(fill, stroke, sw, pts, closed, mono, fit)
-def add(pts, fill=None, stroke=INK, sw=W_OUT, closed=True, mono=True):
+def add(pts, fill=None, stroke=INK, sw=W_OUT, closed=True, mono=True, tag=None):
     # mono: True = 단색 아이콘에 그대로, "line" = 단색에서는 테두리만, False = 단색에서 뺌
-    shapes.append(dict(fill=fill, stroke=stroke, sw=sw, pts=np.array(pts, float), closed=closed, mono=mono))
+    shapes.append(dict(fill=fill, stroke=stroke, sw=sw, pts=np.array(pts, float), closed=closed, mono=mono, tag=tag))
 
 def circle_pts(c, r, n=48):
     return [(c[0] + r * math.cos(2 * math.pi * k / n), c[1] + r * math.sin(2 * math.pi * k / n)) for k in range(n)]
@@ -162,7 +162,7 @@ CLIP0, CLIP1, CLIP_GAP, CLIP_T = 27.0, CAP_END - CHAMF - 0.4, 0.95, 0.5
 CW0, CW1 = HW + CLIP_GAP, HW + CLIP_GAP + CLIP_T
 clip = [at(CLIP0 + 0.3, CW0), at(CLIP1 - 1.0, CW0), at(CLIP1 - 1.0, HW - 0.1), at(CLIP1, HW - 0.1),
         at(CLIP1, CW1), at(CLIP0 + 0.4, CW1), at(CLIP0, CW0 + CLIP_T * 0.5)]
-add(clip, BRASS, INK, 0.3)
+add(clip, BRASS, INK, 0.3, tag="clip")
 
 # 종이 윗변이 펜과 겹치는 곳(펜 끝에서 얼마나): 클립과 겹치지 않는지 확인용
 pp = np.array(paper, np.float32)
@@ -189,11 +189,12 @@ def pd(pts, closed):
 
 BW_BG, BW_INK = "#FFFFFF", "#111111"   # 기본 아이콘: 흰 바탕에 검은 선(사용자가 고른 흑백판)
 
-# ---- 흑백판: 거친 스케치처럼 ----
-# 선은 손으로 여러 번 그은 연필 선처럼(흔들림·필압·모서리에서 삐져나감·두 번 긋기), 채움(샤프)은 가장자리만 거칠게.
-# 모두 채운 다각형으로 바꿔 VectorDrawable에 그대로 넣는다. 샤프 안쪽에는 아무것도 그리지 않는다.
+# ---- 흑백판: 흐릿한 펜으로 휙휙 그은 스케치 ----
+# 모든 선(종이·귀퉁이·손글씨·샤프 윤곽)을 빠르게 그은 펜 획으로: 가늘고, 굵기가 고르지 않고(누르기 시작 → 가운데 → 끝을 휙 빼며 가늘어짐),
+# 모서리에서 조금 삐져나가고, 잉크가 반쯤 비쳐(겹친 곳만 진함) 흐릿하다. 칠한 덩어리는 없다.
+# 샤프는 윤곽만 긋고 속은 흰색(뒤의 글줄·종이 테두리를 가림). 샤프 안쪽에는 아무 선도 넣지 않는다.
 SK = np.random.default_rng(11)
-
+INK_A = 0.78                  # 첫 획 잉크 진하기(겹치면 더 진해짐)
 def resample(pts, closed, step):
     P = np.array(pts, float)
     if closed: P = np.vstack([P, P[:1]])
@@ -253,40 +254,58 @@ def split_corners(P, closed, ang=38):
         for i0, i1 in zip(b[:-1], b[1:]): pieces.append(P2[i0:i1 + 1])
     return [p for p in pieces if len(p) > 2]
 
-def jitter_fill(pts, sw, amp):
-    P, q = resample(pts, True, 0.3)
-    P = P[:-1]; q = q[:-1]
-    area = 0.5 * np.sum(P[:, 0] * np.roll(P[:, 1], -1) - np.roll(P[:, 0], -1) * P[:, 1])
-    N, _ = normals(np.vstack([P[-1:], P, P[:1]]))
-    N = N[1:-1] * (1 if area > 0 else -1)
-    return P - N * (sw / 2 + wobble(q, amp, amp * 0.4))[:, None]
+def gesture(P, w, wob=0.12, over=0.9):
+    # 한 번에 휙 그은 획: 시작은 살짝 눌러 짧게, 끝은 길게 빼며 가늘어짐. 흔들림은 느리고 작게.
+    P = np.array(P, float)
+    if len(P) < 2: return None
+    _, T = normals(P)
+    e0 = over * SK.uniform(0.15, 0.6); e1 = over * SK.uniform(0.6, 1.6)
+    P = np.vstack([P[0] - T[0] * e0, P, P[-1] + T[-1] * e1])
+    P, q = resample(P, False, 0.35)
+    if len(P) < 4: return None
+    N, _ = normals(P)
+    a = np.zeros_like(q)
+    for wl in (11.0, 4.5):
+        a += wob * (1 if wl > 5 else 0.45) * np.sin(q * 2 * math.pi / wl + SK.uniform(0, 6.3))
+    P = P + N * a[:, None]
+    N, _ = normals(P)
+    u = q / q[-1]
+    start = np.clip(u / 0.1, 0.35, 1.0)
+    end = np.clip((1 - u) / 0.32, 0.06, 1.0) ** 0.8
+    press = 0.8 + 0.25 * np.sin(q * 2 * math.pi / SK.uniform(6, 12) + SK.uniform(0, 6.3))
+    half = w * start * end * press / 2
+    return np.vstack([P + N * half[:, None], (P - N * half[:, None])[::-1]])
 
 sk_shapes = []
-def sk_add(pts, fill=True, mono=True, **kw):
-    sk_shapes.append(dict(fill=BW_INK if fill else None, stroke=None, sw=0, pts=np.array(pts), closed=True, mono=mono, **kw))
-for sh in shapes:
-    if sh["mono"] == "halo":
-        sk_shapes.append(sh); continue
-    if not sh["mono"]: continue
-    outline_only = sh["mono"] == "line" or not sh["fill"]
-    if outline_only and sh["stroke"] and sh["sw"] > 0:
-        w = sh["sw"]
-        if sh["closed"] or sh["sw"] >= W_OUT * 0.9:             # 종이·말린 귀퉁이: 모서리마다 끊고 두 번 긋기
-            for piece in split_corners(sh["pts"], sh["closed"]):
-                P, q = resample(piece, False, 0.4)
-                sk_add(ribbon(P, q, w * 1.0, 0.24, 0.03, over=1.2))
-                P2 = P + SK.normal(0, 0.3, 2)                    # 두 번째 획: 살짝 어긋나게, 가늘게
-                sk_add(ribbon(P2, q, w * 0.45, 0.32, 0.04, over=1.9))
-                if len(P) > 12 and SK.random() < 0.7:            # 세 번째 획: 일부만 덧긋기
-                    a0 = SK.integers(0, len(P) // 2); a1 = min(len(P), a0 + SK.integers(len(P) // 4, len(P) // 2 + 2))
-                    P3 = P[a0:a1] + SK.normal(0, 0.35, 2)
-                    if len(P3) > 3: sk_add(ribbon(P3, q[a0:a1] - q[a0], w * 0.35, 0.3, 0.04, over=0.8))
-        else:                                                    # 손글씨: 한 번, 흔들림은 작게
-            P, q = resample(sh["pts"], False, 0.3)
-            sk_add(ribbon(P, q, w * 1.2, 0.05, 0.035, taper=0.6))
-    elif sh["fill"]:                                             # 샤프(채움): 가장자리만 거칠게
-        sk_add(jitter_fill(sh["pts"], sh["sw"] if sh["stroke"] else 0, 0.05))
+def sk_add(poly, alpha=INK_A):
+    if poly is None: return
+    sk_shapes.append(dict(fill=BW_INK, stroke=None, sw=0, pts=np.array(poly), closed=True, mono=True, alpha=alpha))
+def sk_white(poly):
+    sk_shapes.append(dict(fill=BW_BG, stroke=None, sw=0, pts=np.array(poly), closed=True, mono="white"))
 
+def sketch_outline(pts, closed, w, passes=2, ang=38):
+    for piece in split_corners(pts, closed, ang):
+        sk_add(gesture(piece, w))
+        if passes > 1 and len(piece) > 6:              # 두 번째 획: 살짝 어긋나게, 더 가늘고 흐리게, 일부만
+            n_ = len(piece); a0 = SK.integers(0, max(1, n_ // 4)); a1 = n_ - SK.integers(0, max(1, n_ // 4))
+            sk_add(gesture(piece[a0:a1] + SK.normal(0, 0.28, 2), w * 0.6, wob=0.18), INK_A * 0.6)
+
+for sh in shapes:
+    if sh["mono"] == "halo":                            # 샤프 실루엣: 속을 희게 + 윤곽만 휙휙
+        sk_white(sh["pts"])
+        sketch_outline(sh["pts"], True, 0.5, passes=2, ang=30)
+        continue
+    if sh.get("tag") == "clip":
+        sk_white(sh["pts"])
+        sketch_outline(sh["pts"], True, 0.38, passes=1, ang=30)
+        continue
+    if not sh["mono"]: continue
+    if sh["fill"] and sh["mono"] is True: continue      # 샤프 부품(채움)은 그리지 않는다 — 실루엣 윤곽으로 대신
+    if not (sh["stroke"] and sh["sw"] > 0): continue
+    if sh["closed"] or sh["sw"] >= W_OUT * 0.9:          # 종이·말린 귀퉁이
+        sketch_outline(sh["pts"], sh["closed"], 0.78, passes=2)
+    else:                                               # 손글씨: 한 번, 가늘게
+        sk_add(gesture(sh["pts"], 0.42, wob=0.04, over=0.25))
 def vector(include_bg, mono=False, bw=False):
     # bw: 흑백판(색 아이콘의 "단색에 들어가는 도형"만, 검은색으로)
     ink = "#000000" if mono else BW_INK
@@ -302,10 +321,14 @@ def vector(include_bg, mono=False, bw=False):
         if sh["mono"] == "halo":
             if bw: s.append(f'    <path android:strokeColor="{BW_BG}" android:strokeWidth="{sh["sw"]:.2f}" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="{pd(sh["pts"], sh["closed"])}" />')
             continue
+        if sh["mono"] == "white":
+            if bw: s.append(f'    <path android:fillColor="{BW_BG}" android:pathData="{pd(sh["pts"], True)}" />')
+            continue
         if one and not sh["mono"]: continue
         a = []
         if sh["fill"] and not (one and sh["mono"] == "line"):
             a.append(f'android:fillColor="{ink if one else sh["fill"]}"')
+            if one and sh.get("alpha"): a.append(f'android:fillAlpha="{sh["alpha"]:.2f}"')
         if sh["stroke"] and sh["sw"] > 0:
             a.append(f'android:strokeColor="{ink if one else sh["stroke"]}" android:strokeWidth="{sh["sw"]:.2f}" '
                      'android:strokeLineCap="round" android:strokeLineJoin="round"')
@@ -342,7 +365,15 @@ def render(mono=False):     # mono=True: 흑백판(기본 아이콘)
         if sh["mono"] == "halo":
             if mono: cv2.polylines(img, [ip(sh["pts"])], sh["closed"], hexc(BW_BG), max(1, int(round(sh["sw"] * SC))), cv2.LINE_AA, shift=4)
             continue
+        if sh["mono"] == "white":
+            if mono: cv2.fillPoly(img, [ip(sh["pts"])], hexc(BW_BG), cv2.LINE_AA, shift=4)
+            continue
         if mono and not sh["mono"]: continue
+        if mono and sh.get("alpha"):
+            m = np.zeros(img.shape[:2], np.uint8); cv2.fillPoly(m, [ip(sh["pts"])], 255, cv2.LINE_AA, shift=4)
+            al = (m.astype(np.float32) / 255 * sh["alpha"])[..., None]
+            img[:] = (img * (1 - al) + np.array(hexc(BW_INK), np.float32) * al).astype(np.uint8)
+            continue
         if sh["fill"] and not (mono and sh["mono"] == "line"):
             cv2.fillPoly(img, [ip(sh["pts"])], hexc(BW_INK if mono else sh["fill"]), cv2.LINE_AA, shift=4)
         if sh["stroke"] and sh["sw"] > 0:
