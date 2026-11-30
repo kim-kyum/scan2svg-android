@@ -1,19 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- dev/make_icon.py 로 만든 파일: 고치려면 그 스크립트를 고칠 것 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#1F2A44" android:pathData="M0,0h108v108h-108z" />
-    <!-- 종이 -->
-    <path android:fillColor="#FFFFFF" android:pathData="M30,22h36l12,12v52h-48z" />
-    <path android:fillColor="#C9D2E3" android:pathData="M66,22l12,12h-12z" />
-    <!-- 글자 줄 -->
-    <path android:fillColor="#1F2A44" android:pathData="M36,42h30v4h-30z M36,51h36v4h-36z" />
-    <!-- 벡터 곡선과 조절점 -->
-    <path
-        android:pathData="M36,76 C44,60 58,84 72,66"
-        android:strokeColor="#F08C00"
-        android:strokeWidth="3.5" />
-    <path android:fillColor="#F08C00" android:pathData="M33,73h6v6h-6z M69,63h6v6h-6z" />
+    <path android:fillColor="#2E5BDA" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#2149B5" android:pathData="M31.00,79.50 L67.00,72.50 L77.00,46.50 L41.00,53.50Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M29.00,76.50 L65.00,69.50 L75.00,43.50 L39.00,50.50Z" />
+    <path android:strokeColor="#8C9BBF" android:strokeWidth="2.8" android:strokeLineCap="round" android:pathData="M40.52,56.94 L67.88,51.62" />
+    <path android:strokeColor="#8C9BBF" android:strokeWidth="2.8" android:strokeLineCap="round" android:pathData="M38.52,62.14 L65.88,56.82" />
+    <path android:strokeColor="#8C9BBF" android:strokeWidth="2.8" android:strokeLineCap="round" android:pathData="M36.52,67.34 L52.00,64.33" />
+    <path android:fillColor="#F08C00" android:pathData="M59.38,57.15 L68.00,28.41 L68.20,27.12 L68.07,25.82 L67.61,24.60 L66.85,23.55 L65.83,22.72 L64.64,22.19 L63.35,21.98 L62.06,22.11 L60.84,22.57 L59.78,23.34 L58.95,24.35 L58.42,25.54 L49.80,54.27Z" />
+    <path android:fillColor="#C76F00" android:pathData="M59.38,57.15 L61.10,51.40 L51.52,48.53 L49.80,54.27Z" />
+    <path android:fillColor="#C76F00" android:pathData="M54.87,38.05 L59.18,23.68 L61.29,24.31 L56.98,38.68Z" />
+    <path android:fillColor="#263238" android:pathData="M52.17,63.76 L59.38,57.15 L49.80,54.27Z" />
 </vector>

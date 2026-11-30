@@ -115,6 +115,8 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
   ("회전 x0 y0 … x3 y3", 센서 방향 0..1) → 쪽 폴더 `quad.txt`로 저장. 엔진(`QUAD_HINT`, `_quad_from_hint`)은 그 사각형을 바탕으로 자른다
   (엔진이 다시 찾은 것이 모서리 4% 안이면 그것, 아니면 변을 1.2% 안의 경계에 맞춤(2% 넘게 움직이면 안 믿음), 아니면 그대로). 합성 기준 장도 첫 장.
   카메라 사각형이 없을 때도 찾은 사각형이 사진 안에 있으면 글자 방향과 견주지 않고 무조건 그것으로 자른다(글자 방향 펴기는 사각형이 없거나 넘칠 때만).
+- 2026-11-30 0.1.1010: 앱 아이콘을 "비스듬히 놓인 종이 + 그 위에서 쓰는 펜"으로(사용자 스케치). 적응형 아이콘(전경·배경색·단색 테마용)
+  `drawable-anydpi-v26/ic_launcher.xml`, 옛 기기용 `drawable/ic_launcher.xml`. 전부 `dev/make_icon.py`가 만든다(손으로 고치지 말 것).
 - **PC에서 글자까지 시험**: Tesseract 대신 Windows 내장 OCR(한국어)로 `D:\AndroidBuild\dev_local\run_winocr.py <사진> <출력>`(앱 글꼴만 씀).
   ML Kit와 결과가 달라 글자 정확도는 기기에서 확인해야 한다
 - 실제 문제지 사진에서 인식이 아직 많이 부족하다(기울인 수식 글자 A·B가 섞인 줄, 연필 손글씨)
