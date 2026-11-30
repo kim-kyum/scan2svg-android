@@ -4,7 +4,8 @@
 # 넷째 칸 ks: 한글은 자주 쓰는 2350자만(기본 고딕·명조인 Noto Sans KR·나눔고딕·나눔명조는 11172자 전부)
 # ── 한글: 본문·제목에 흔한 것
 ofl/notosanskr/NotoSansKR[wght].ttf | Noto Sans KR | 300,400,500,700,900
-ofl/notoserifkr/NotoSerifKR[wght].ttf | Noto Serif KR | 400,500,700,900 | ks
+ofl/notosanskr/NotoSansKR[wght].ttf | Noto Sans KR | 200,600,800 | ks
+ofl/notoserifkr/NotoSerifKR[wght].ttf | Noto Serif KR | 300,400,500,600,700,900 | ks
 ofl/nanumgothic/NanumGothic-Regular.ttf
 ofl/nanumgothic/NanumGothic-Bold.ttf
 ofl/nanumgothic/NanumGothic-ExtraBold.ttf
@@ -18,6 +19,13 @@ ofl/gothica1/GothicA1-Regular.ttf |  |  | ks
 ofl/gothica1/GothicA1-Medium.ttf |  |  | ks
 ofl/gothica1/GothicA1-Bold.ttf |  |  | ks
 ofl/gothica1/GothicA1-Black.ttf |  |  | ks
+ofl/gothica1/GothicA1-Thin.ttf |  |  | ks
+ofl/gothica1/GothicA1-ExtraLight.ttf |  |  | ks
+ofl/gothica1/GothicA1-SemiBold.ttf |  |  | ks
+ofl/gothica1/GothicA1-ExtraBold.ttf |  |  | ks
+ofl/ibmplexsanskr/IBMPlexSansKR-Thin.ttf |  |  | ks
+ofl/ibmplexsanskr/IBMPlexSansKR-ExtraLight.ttf |  |  | ks
+ofl/ibmplexsanskr/IBMPlexSansKR-SemiBold.ttf |  |  | ks
 ofl/ibmplexsanskr/IBMPlexSansKR-Light.ttf |  |  | ks
 ofl/ibmplexsanskr/IBMPlexSansKR-Regular.ttf |  |  | ks
 ofl/ibmplexsanskr/IBMPlexSansKR-Medium.ttf |  |  | ks
@@ -25,7 +33,7 @@ ofl/ibmplexsanskr/IBMPlexSansKR-Bold.ttf |  |  | ks
 ofl/gowunbatang/GowunBatang-Regular.ttf |  |  | ks
 ofl/gowunbatang/GowunBatang-Bold.ttf |  |  | ks
 ofl/gowundodum/GowunDodum-Regular.ttf |  |  | ks
-ofl/hahmlet/Hahmlet[wght].ttf | Hahmlet | 400,700 | ks
+ofl/hahmlet/Hahmlet[wght].ttf | Hahmlet | 300,400,500,600,700,900 | ks
 ofl/songmyung/SongMyung-Regular.ttf |  |  | ks
 ofl/sunflower/Sunflower-Light.ttf |  |  | ks
 ofl/sunflower/Sunflower-Medium.ttf |  |  | ks
@@ -37,6 +45,17 @@ url:https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-Bold.tt
 url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquare/NanumSquareR.ttf | =
 url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquare/NanumSquareB.ttf | =
 url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquare/NanumSquareEB.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquare/NanumSquareL.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-ExtraLight.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-Light.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-SemiBold.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundL.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundR.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundB.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundEB.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo/NanumSquareNeo-bRg.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo/NanumSquareNeo-cBd.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumHuman/NanumHumanRegular.ttf | =
 # ── 한글: 포스터·안내문에 흔한 것
 ofl/dohyeon/DoHyeon-Regular.ttf |  |  | ks
 ofl/jua/Jua-Regular.ttf |  |  | ks
@@ -57,6 +76,11 @@ gh:spoqa/spoqa-han-sans/main/Original/SpoqaHanSansNeo/SpoqaHanSansNeo-Light.ttf 
 gh:spoqa/spoqa-han-sans/main/Original/SpoqaHanSansNeo/SpoqaHanSansNeo-Regular.ttf |  |  | ks
 gh:spoqa/spoqa-han-sans/main/Original/SpoqaHanSansNeo/SpoqaHanSansNeo-Medium.ttf |  |  | ks
 gh:spoqa/spoqa-han-sans/main/Original/SpoqaHanSansNeo/SpoqaHanSansNeo-Bold.ttf |  |  | ks
+gh:wanteddev/wanted-sans/main/packages/wanted-sans/fonts/ttf/WantedSans-Regular.ttf |  |  | ks
+gh:wanteddev/wanted-sans/main/packages/wanted-sans/fonts/ttf/WantedSans-Medium.ttf |  |  | ks
+gh:wanteddev/wanted-sans/main/packages/wanted-sans/fonts/ttf/WantedSans-SemiBold.ttf |  |  | ks
+gh:wanteddev/wanted-sans/main/packages/wanted-sans/fonts/ttf/WantedSans-Bold.ttf |  |  | ks
+gh:wanteddev/wanted-sans/main/packages/wanted-sans/fonts/ttf/WantedSans-ExtraBold.ttf |  |  | ks
 # ── 한글: 손글씨·장식
 ofl/nanumbrushscript/NanumBrushScript-Regular.ttf |  |  | ks
 ofl/gaegu/Gaegu-Light.ttf |  |  | ks
@@ -73,6 +97,16 @@ ofl/yeonsung/YeonSung-Regular.ttf |  |  | ks
 ofl/eastseadokdo/EastSeaDokdo-Regular.ttf |  |  | ks
 ofl/singleday/SingleDay-Regular.ttf |  |  | ks
 ofl/cutefont/CuteFont-Regular.ttf |  |  | ks
+ofl/dongle/Dongle-Light.ttf |  |  | ks
+ofl/dongle/Dongle-Bold.ttf |  |  | ks
+ofl/dokdo/Dokdo-Regular.ttf |  |  | ks
+ofl/kiranghaerang/KirangHaerang-Regular.ttf |  |  | ks
+ofl/blackandwhitepicture/BlackAndWhitePicture-Regular.ttf |  |  | ks
+ofl/bagelfatone/BagelFatOne-Regular.ttf |  |  | ks
+ofl/diphylleia/Diphylleia-Regular.ttf |  |  | ks
+ofl/gasoekone/GasoekOne-Regular.ttf |  |  | ks
+ofl/grandifloraone/GrandifloraOne-Regular.ttf |  |  | ks
+ofl/moiraione/MoiraiOne-Regular.ttf |  |  | ks
 # ── 로마자: 오피스·웹 문서에 흔한 것(Arial·Times·Courier·Calibri·Cambria와 폭이 같은 글꼴 포함)
 ofl/arimo/Arimo[wght].ttf | Arimo | 400,700
 ofl/arimo/Arimo-Italic[wght].ttf | Arimo | 400
@@ -153,5 +187,37 @@ ofl/poppins/Poppins-Italic.ttf
 ofl/poppins/Poppins-Medium.ttf
 ofl/poppins/Poppins-SemiBold.ttf
 ofl/poppins/Poppins-Bold.ttf
+# ── 로마자 더(2026-11-30): 오피스·웹·교재에 흔한 것, Georgia와 폭이 같은 Gelasio, 손글씨풍
+ofl/ibmplexsans/IBMPlexSans[wdth,wght].ttf | IBM Plex Sans | 400,500,700
+ofl/ibmplexserif/IBMPlexSerif-Regular.ttf
+ofl/ibmplexserif/IBMPlexSerif-Bold.ttf
+ofl/gelasio/Gelasio[wght].ttf | Gelasio | 400,700
+ofl/spectral/Spectral-Regular.ttf
+ofl/spectral/Spectral-Bold.ttf
+ofl/dmsans/DMSans[opsz,wght].ttf | DM Sans | 400,700
+ofl/manrope/Manrope[wght].ttf | Manrope | 400,700
+ofl/rubik/Rubik[wght].ttf | Rubik | 400,700
+ofl/mulish/Mulish[wght].ttf | Mulish | 400,700
+ofl/karla/Karla[wght].ttf | Karla | 400,700
+ofl/archivo/Archivo[wdth,wght].ttf | Archivo | 400,700
+ofl/bitter/Bitter[wght].ttf | Bitter | 400,700
+ofl/alegreya/Alegreya[wght].ttf | Alegreya | 400,700
+ofl/crimsontext/CrimsonText-Regular.ttf
+ofl/cormorantgaramond/CormorantGaramond[wght].ttf | Cormorant Garamond | 400,700
+ofl/oldstandardtt/OldStandard-Regular.ttf
+ofl/frankruhllibre/FrankRuhlLibre[wght].ttf | Frank Ruhl Libre | 400,700
+ofl/josefinsans/JosefinSans[wght].ttf | Josefin Sans | 400,700
+ofl/quicksand/Quicksand[wght].ttf | Quicksand | 400,700
+ofl/arvo/Arvo-Regular.ttf
+ofl/sourcesans3/SourceSans3-Italic[wght].ttf | Source Sans 3 | 400
+ofl/ptsansnarrow/PT_Sans-Narrow-Web-Regular.ttf
+ofl/caveat/Caveat[wght].ttf | Caveat | 400,700
+ofl/kalam/Kalam-Regular.ttf
+ofl/patrickhand/PatrickHand-Regular.ttf
+ofl/pacifico/Pacifico-Regular.ttf
+ofl/inconsolata/Inconsolata[wdth,wght].ttf | Inconsolata | 400,700
+ofl/firacode/FiraCode[wght].ttf | Fira Code | 400,700
+ofl/spacemono/SpaceMono-Regular.ttf
+ofl/anonymouspro/AnonymousPro-Regular.ttf
 # ── 수식(나중에 수식 다시 그리기에 쓴다: 줄이지 않고 그대로)
 ofl/stixtwomath/STIXTwoMath-Regular.ttf | = |

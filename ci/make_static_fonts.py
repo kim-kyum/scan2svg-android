@@ -99,6 +99,10 @@ LICENSE_FILES = {
     # 네이버 글꼴(마루 부리, 나눔스퀘어): 배포 주소에 라이선스 문서가 따로 없어 저장소에 OFL 전문을 둔다
     "url:https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri": ["local:ci/licenses/naver-OFL.txt"],
     "url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquare": ["local:ci/licenses/naver-OFL.txt"],
+    "url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound": ["local:ci/licenses/naver-OFL.txt"],
+    "url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo": ["local:ci/licenses/naver-OFL.txt"],
+    "url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumHuman": ["local:ci/licenses/naver-OFL.txt"],
+    "gh:wanteddev/wanted-sans/main": ["gh:wanteddev/wanted-sans/main/OFL.txt"],
 }
 
 

@@ -137,25 +137,142 @@ def find_page_quad(img):
             cands.append(q)
     # 3) 긴 직선 넷의 조합
     cands += _line_quads(edges, sw, sh)
+    # 4) '종이다움'(밝고 색이 없음) 그림: 밝기가 비슷한 연한 색 책상(하늘색 등) 위의 흰 종이도 경계가 또렷해진다.
+    #    가운데(대개 종이)의 색을 기준으로 비슷한 곳을 이어, 가운데에 닿은 덩어리를 종이로 본다
+    P = _paperness(lab)
+    n_old = len(cands)
+    blob = _center_blob(P, sw, sh)
+    if blob is not None:
+        for q in (_mask_quad(blob, min_frac=0.06), _ransac_quad(blob)):
+            if q is not None:
+                cands.append(q)
+    eP = cv2.Canny(P, 10, 30)
+    cands += _line_quads(eP, sw, sh)
+    gxP = cv2.Sobel(P.astype(np.float32), cv2.CV_32F, 1, 0, ksize=3)
+    gyP = cv2.Sobel(P.astype(np.float32), cv2.CV_32F, 0, 1, ksize=3)
 
-    scores = [_quad_score(q, gx, gy, L, sw, sh) for q in cands]
+    # 점수: 밝기 경계와 '종이다움' 경계 가운데 더 잘 맞는 쪽 × (안쪽이 종이다운 비율)²
+    #  — 넓다는 이유로 책상 끝까지 잡은 사각형이 이기지 않게(안에 책상이 들면 깎인다)
+    scores = [max(_quad_score(q, gx, gy, L, sw, sh), _quad_score(q, gxP, gyP, P, sw, sh)) for q in cands]
+    inside_ok = _paper_inside_fn(P, sw, sh)
+    if inside_ok is not None:
+        scores = [s * inside_ok(q) ** 2 if s > 0 else s for s, q in zip(scores, cands)]
     if not scores or max(scores) < 0.25:
         return None
-    best = cands[int(np.argmax(scores))]
+    bi = int(np.argmax(scores))
+    best = cands[bi]
     # 밝기 이진화(예전 방식)가 거의 같은 점수면 그것을 쓴다 — 잘 되던 사진에서 결과가 흔들리지 않게
     if otsu_q is not None and scores[0] >= 0.9 * max(scores):
-        best = otsu_q
-    return _refine_quad(img, best.astype(np.float32) / k)
+        best, bi = otsu_q, 0
+    return _refine_quad(img, best.astype(np.float32) / k, use_paperness=bi >= n_old)
 
 
-def _mask_quad(th):
+def _paper_inside_fn(P, sw, sh):
+    """사각형 안쪽 가운데 '가운데 종이와 비슷한' 곳의 비율을 재는 함수(글자는 메운 그림으로). 근거가 없으면 None."""
+    cy0, cy1, cx0, cx1 = int(sh * 0.35), int(sh * 0.65), int(sw * 0.35), int(sw * 0.65)
+    Pc = cv2.morphologyEx(P, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    ref = float(np.percentile(Pc[cy0:cy1, cx0:cx1], 60))
+    if ref < 60:
+        return None
+    pl = (Pc > ref - max(18.0, 0.12 * ref)).astype(np.uint8)
+
+    def f(q):
+        m = np.zeros((sh, sw), np.uint8)
+        cv2.fillConvexPoly(m, np.round(q).astype(np.int32), 1)
+        a = int(m.sum())
+        return float((pl & m).sum()) / a if a else 0.0
+    return f
+
+
+def _ransac_quad(mask, iters=200, tol=2.5):
+    """덩어리 윤곽에서 네 변을 '가장 많은 윤곽점이 올라앉은 직선'으로 찾는다(RANSAC).
+    반사광·옆 물건이 덩어리에 붙어 튀어나와도, 종이의 길고 곧은 변이 이긴다."""
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not cnts:
+        return None
+    c = max(cnts, key=cv2.contourArea).reshape(-1, 2).astype(np.float64)
+    n = len(c)
+    if n < 80:
+        return None
+    # 윤곽점마다 접선 방향(앞뒤 6점)
+    t = c[(np.arange(n) + 6) % n] - c[(np.arange(n) - 6) % n]
+    ang = np.degrees(np.arctan2(t[:, 1], t[:, 0])) % 180
+    (_, _), (_, _), ra = cv2.minAreaRect(c.astype(np.float32))
+    base = ra % 90
+    rel = (ang - base) % 180
+    horiz = (rel < 25) | (rel > 155)
+    vert = np.abs(rel - 90) < 25
+    ctr = c.mean(0)
+    rng = np.random.default_rng(7)
+    lines = []
+    for sel_dir, side_fn in ((horiz, lambda p: p[:, 1] < ctr[1]), (vert, lambda p: p[:, 0] > ctr[0]),
+                             (horiz, lambda p: p[:, 1] >= ctr[1]), (vert, lambda p: p[:, 0] <= ctr[0])):
+        pts = c[sel_dir]
+        pts = pts[side_fn(pts)]
+        if len(pts) < 20:
+            return None
+        best, bi = None, 0
+        for _ in range(iters):
+            a, b = pts[rng.integers(len(pts))], pts[rng.integers(len(pts))]
+            d = b - a
+            L = np.hypot(*d)
+            if L < 10:
+                continue
+            nrm = np.array([-d[1], d[0]]) / L
+            inl = np.abs((pts - a) @ nrm) < tol
+            if inl.sum() > bi:
+                bi, best = int(inl.sum()), inl
+        if best is None or bi < 15:
+            return None
+        vx, vy, x0, y0 = cv2.fitLine(pts[best].astype(np.float32), cv2.DIST_L2, 0, 0.01, 0.01).ravel()
+        lines.append((np.array([x0, y0]), np.array([vx, vy])))
+    # 순서: 위, 오른쪽, 아래, 왼쪽 → 꼭짓점 TL(왼∩위), TR(위∩오른), BR, BL
+    try:
+        q = np.array([_intersect(lines[3], lines[0]), _intersect(lines[0], lines[1]),
+                      _intersect(lines[1], lines[2]), _intersect(lines[2], lines[3])], np.float32)
+    except Exception:
+        return None
+    return q if np.all(np.isfinite(q)) else None
+
+
+def _paperness(lab):
+    """종이다움(0..255): 밝을수록, 색이 없을수록 크다. 흰 종이와 연한 색 책상(하늘색·베이지)을 가른다."""
+    L = lab[..., 0].astype(np.float32)
+    ch = np.hypot(lab[..., 1].astype(np.float32) - 128, lab[..., 2].astype(np.float32) - 128)
+    return cv2.GaussianBlur(np.clip(L - 3.0 * ch, 0, 255), (0, 0), 2).astype(np.uint8)
+
+
+def _center_blob(P, sw, sh):
+    """가운데 둘레(종이가 있을 법한 곳)의 종이다움을 기준으로, 그와 비슷한(글자는 메워서) 이어진 덩어리."""
+    cy0, cy1, cx0, cx1 = int(sh * 0.35), int(sh * 0.65), int(sw * 0.35), int(sw * 0.65)
+    ref = float(np.percentile(P[cy0:cy1, cx0:cx1], 75))
+    if ref < 80:
+        return None
+    m = (P > ref - max(18.0, 0.12 * ref)).astype(np.uint8) * 255
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))  # 글자 메우기
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))    # 가는 다리(반사·옷) 끊기
+    n, cc, st, cen = cv2.connectedComponentsWithStats(m, 4)
+    if n < 2:
+        return None
+    # 가운데 칸에 가장 많이 걸친 덩어리
+    win = cc[cy0:cy1, cx0:cx1]
+    ids, cnt = np.unique(win[win > 0], return_counts=True)
+    if not len(ids):
+        return None
+    j = int(ids[cnt.argmax()])
+    if st[j, cv2.CC_STAT_AREA] < 0.06 * sw * sh:
+        return None
+    return (cc == j).astype(np.uint8) * 255
+
+
+def _mask_quad(th, min_frac=0.2):
     th = cv2.morphologyEx(th, cv2.MORPH_CLOSE, np.ones((21, 21), np.uint8))
     th = cv2.morphologyEx(th, cv2.MORPH_OPEN, np.ones((11, 11), np.uint8))
     cnts, _ = cv2.findContours(th, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     if not cnts:
         return None
     c = max(cnts, key=cv2.contourArea)
-    if cv2.contourArea(c) < 0.2 * th.size:
+    if cv2.contourArea(c) < min_frac * th.size:
         return None
     hull = cv2.convexHull(c)
     peri = cv2.arcLength(hull, True)
@@ -237,7 +354,7 @@ def _quad_score(q, gx, gy, L, sw, sh):
     if not cv2.isContourConvex(q.reshape(-1, 1, 2).astype(np.float32)):
         return 0.0
     area = cv2.contourArea(q) / (sw * sh)
-    if area < 0.2 or area > 1.02:
+    if area < 0.06 or area > 1.02:  # 멀리서 찍어 종이가 작게 나온 사진도(넓이 6%부터)
         return 0.0
     for i in range(4):
         a, b, c = q[i - 1], q[i], q[(i + 1) % 4]
@@ -287,9 +404,13 @@ def _quad_score(q, gx, gy, L, sw, sh):
     return float((0.5 * sup.min() + 0.5 * sup.mean()) * math.sqrt(area))
 
 
-def _refine_quad(img, quad):
-    """원본 해상도에서 각 변에 수직인 밝기 단면을 떠 '어두움→밝음' 경계를 찾아 직선을 다시 맞춘다."""
-    gray = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (0, 0), 1.5).astype(np.float32)
+def _refine_quad(img, quad, use_paperness=False):
+    """원본 해상도에서 각 변에 수직인 밝기 단면을 떠 '어두움→밝음' 경계를 찾아 직선을 다시 맞춘다.
+    use_paperness: 밝기 대신 '종이다움'(밝고 색 없음)으로(연한 색 책상 위의 종이)."""
+    if use_paperness:
+        gray = cv2.GaussianBlur(_paperness(cv2.cvtColor(img, cv2.COLOR_BGR2LAB)).astype(np.float32), (0, 0), 1.5)
+    else:
+        gray = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (0, 0), 1.5).astype(np.float32)
     ctr = quad.mean(0)
     R = max(12, int(0.012 * max(img.shape[:2])))
     ts = np.arange(-R, R + 1, dtype=np.float32)
@@ -733,6 +854,133 @@ def dewarp(page, max_frac=0.03):
     mx = cv2.remap((u * s + cx).astype(np.float32), X, Y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     my = cv2.remap((v * s + cy).astype(np.float32), X, Y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     out = cv2.remap(page, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    return out, move
+
+
+# ── 입체 펴기: 종이를 한 방향으로 휜 판(원통형 면)으로 보고 편다 ─────────────────────────────
+# 반듯하게 편(원근을 없앤) 쪽에서, 종이가 가로 위치 x에 따라 카메라 쪽으로 z(x)만큼 떠 있으면
+#   찍힌 높이  y = v + (v − cy)·h(x),   찍힌 가로 위치  x = X + (X − cx)·h(x)     (h = z / 초점거리)
+# 이다(v = 펴진 종이에서 그 줄의 높이). 줄마다 v가 다르고 h는 모든 줄이 함께 쓰므로, 여러 줄의 휜 모양에서 h를 푼다.
+# 위·아래 줄이 반대로 휘고 가운데 줄은 곧은 '책 펼친 모양'이 이렇게 설명된다. 펼 때는 휜 면을 따라 잰 길이(호의 길이)로
+# 가로를 다시 놓아, 휘어 좁게 찍힌 글자 폭도 되살린다. 세로로 휜 종이는 세로 선들로 같은 방법을 한 번 더 쓴다.
+def _curl_fit(tracks, cx, cy, s, deg=4, iters=6):
+    """줄 트랙들(각 [x, y] 점들)로 h(u) = Σ a_i u^i (i=1..deg, u=(x-cx)/s)를 푼다. 돌려주는 값: (계수, 줄 높이들, 남은 오차 px, 처음 오차 px) 또는 None."""
+    trs = [t for t in tracks if len(t) >= 3 and (t[:, 0].max() - t[:, 0].min()) > 0.12 * s]
+    if len(trs) < 4:
+        return None
+    U = [(t[:, 0] - cx) / s for t in trs]
+    Y = [t[:, 1] for t in trs]
+    v = np.array([float(np.median(y)) for y in Y])
+    r0 = float(np.sqrt(np.mean(np.concatenate([(y - y.mean()) ** 2 for y in Y]))))
+    if np.ptp(v) < 0.2 * s:  # 줄들이 쪽의 좁은 띠에만 있으면 h를 가를 수 없다
+        return None
+    a = np.zeros(deg)
+    wt = [np.ones(len(y)) for y in Y]
+    for _ in range(iters):
+        # a를 고정하고 줄마다 v
+        for j, (u, y) in enumerate(zip(U, Y)):
+            hh = sum(a[i] * u ** (i + 1) for i in range(deg))
+            v[j] = float(np.average((y + cy * hh) / (1 + hh), weights=wt[j]))
+        # v를 고정하고 a (선형 최소제곱)
+        rows, rhs, ww = [], [], []
+        for j, (u, y) in enumerate(zip(U, Y)):
+            rows.append(np.stack([(v[j] - cy) * u ** (i + 1) for i in range(deg)], 1))
+            rhs.append(y - v[j])
+            ww.append(wt[j])
+        A, b, w_ = np.vstack(rows), np.concatenate(rhs), np.concatenate(ww)
+        Aw = A * w_[:, None]
+        a = np.linalg.solve(Aw.T @ A + 1e-3 * s * np.eye(deg), Aw.T @ b)
+        # 크게 벗어난 점(잘못 이은 줄)은 가볍게
+        res = [y - (v[j] + (v[j] - cy) * sum(a[i] * u ** (i + 1) for i in range(deg))) for j, (u, y) in enumerate(zip(U, Y))]
+        med = float(np.median(np.abs(np.concatenate(res)))) + 0.3
+        wt = [1.0 / (1.0 + (np.abs(r) / (3 * med)) ** 2) for r in res]
+    res = np.concatenate(res)
+    return a, v, float(np.sqrt(np.mean(res ** 2))), r0
+
+
+def _curl_maps(a, n_out, n_cross, c0, c1, s, F):
+    """h 계수 a로, 출력 좌표(펴진 종이) → 입력 좌표(찍힌 쪽) 사상의 1차원 표. 돌려주는 값: (출력 길이, 가로 표 함수)."""
+    deg = len(a)
+    xs = np.linspace(-0.2 * n_out, 1.2 * n_out, 4 * n_out + 1)  # 찍힌 가로 위치(넉넉히)
+    u = (xs - c0) / s
+    hh = sum(a[i] * u ** (i + 1) for i in range(deg))
+    Xg = c0 + (xs - c0) / (1 + hh)                     # 바닥(종이 면을 내려다본) 가로 위치
+    z = F * hh                                          # 높이(px)
+    dX = np.diff(Xg)
+    dz = np.diff(z)
+    seg = np.sqrt(dX ** 2 + dz ** 2) * np.sign(dX)
+    Uarc = np.concatenate([[0.0], np.cumsum(seg)])      # 휜 면을 따라 잰 길이
+    # 가운데(c0)는 제자리에 두고, 쪽의 0~n_out 이 펴진 뒤 어디로 가는지
+    Uc = float(np.interp(c0, xs, Uarc))
+    Uarc = Uarc - Uc + c0
+    lo, hi = float(np.interp(0, xs, Uarc)), float(np.interp(n_out, xs, Uarc))
+    return xs, Uarc, hh, lo, hi
+
+
+def curl_flatten(page, max_frac=0.10):
+    """글자 줄(과 세로 선)의 휜 모양으로 종이의 높낮이를 구해 편다. 돌려주는 값: (그림, 가장 크게 옮긴 거리 px).
+    휘어짐이 작거나(2px 미만) 맞춘 모델이 줄을 별로 곧게 하지 못하면(오차가 30% 넘게 안 줄면) 그대로 둔다."""
+    htr, vtr = _ink_segments(page, tracks=True)
+    h, w = page.shape[:2]
+    s, cx, cy = float(max(h, w)), w / 2.0, h / 2.0
+    F = 1.1 * math.hypot(w, h)  # 초점거리 어림(px). 호의 길이 보정에만 쓰여 조금 틀려도 영향이 작다
+    fx = _curl_fit(htr, cx, cy, s)
+    fy = _curl_fit([t[:, ::-1] for t in vtr], cy, cx, s) if len(vtr) >= 4 else None
+    # 받아들임: 줄이 눈에 띄게 곧아질 때(오차가 0.7px 넘게, 15% 넘게 줄어듦). 글자 줄 자체의 들쭉날쭉(바닥 오차)이 있어
+    # 비율만으로는 작은 휨(종이 끝만 말림)을 놓친다
+    def good(f):
+        return f is not None and f[3] - f[2] > 0.7 and f[2] < 0.85 * f[3]
+    use_x, use_y = good(fx), good(fy)
+    if fx is not None:
+        log(f"    (입체 펴기 가로 모델: 오차 {fx[3]:.2f}→{fx[2]:.2f}px)")
+    if not use_x and not use_y:
+        return page, 0.0
+    # 가로 방향(가로 줄이 휨): 출력 (X, Y) → 입력 x = Xinv(X), y = cy + (Y − cy)(1 + h(x))
+    if use_x:
+        xs, Ua, hh, lo, hi = _curl_maps(fx[0], w, h, cx, cx, s, F)
+        Wn = int(round(hi - lo))
+    else:
+        Wn = w
+    if use_y:
+        ys_, Va, gg, lo_y, hi_y = _curl_maps(fy[0], h, w, cy, cy, s, F)
+        Hn = int(round(hi_y - lo_y))
+    else:
+        Hn = h
+    if Wn < 0.5 * w or Wn > 1.5 * w or Hn < 0.5 * h or Hn > 1.5 * h:
+        return page, 0.0
+    st = 8
+    gxo = np.arange(0, Wn + st, st, dtype=np.float64)
+    gyo = np.arange(0, Hn + st, st, dtype=np.float64)
+    if use_x:
+        xin = np.interp(gxo + lo, Ua, xs)               # 펴진 가로 → 찍힌 가로
+        hx = np.interp(xin, xs, hh)
+    else:
+        xin, hx = gxo.copy(), np.zeros_like(gxo)
+    if use_y:
+        yin = np.interp(gyo + lo_y, Va, ys_)
+        gy_ = np.interp(yin, ys_, gg)
+    else:
+        yin, gy_ = gyo.copy(), np.zeros_like(gyo)
+    # 펴진 세로 위치는 v. 찍힌 y = cy + (v − cy)(1 + h(x)), 찍힌 x = cx + (u − cx)(1 + g(y))
+    Yv = (yin[:, None] if use_y else gyo[:, None] + (cy - (Hn / 2.0)) * 0)  # 세로가 펴진 경우 yin이 이미 찍힌 세로
+    MX = np.repeat(xin[None, :], len(gyo), 0)
+    MY = np.repeat(Yv, len(gxo), 1).astype(np.float64)
+    if use_x:
+        MY = cy + (MY - cy) * (1 + hx[None, :])
+    if use_y:
+        MX = cx + (MX - cx) * (1 + gy_[:, None])
+    # 옮김 크기(같은 자리 기준)
+    base_x = np.repeat(gxo[None, :] * w / max(1, Wn), len(gyo), 0)
+    base_y = np.repeat(gyo[:, None] * h / max(1, Hn), len(gxo), 1)
+    move = float(np.max(np.hypot(MX - base_x, MY - base_y)))
+    if move < 2.0 or move > max_frac * s:
+        return page, 0.0 if move > max_frac * s else move
+    X, Yg = np.meshgrid(np.arange(Wn, dtype=np.float32) / st, np.arange(Hn, dtype=np.float32) / st)
+    mx = cv2.remap(MX.astype(np.float32), X, Yg, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    my = cv2.remap(MY.astype(np.float32), X, Yg, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    out = cv2.remap(page, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    log(f"    입체 펴기: 줄 휨 오차 " + (f"가로 {fx[3]:.1f}→{fx[2]:.1f}px " if use_x else "") +
+        (f"세로 {fy[3]:.1f}→{fy[2]:.1f}px " if use_y else "") + f"(최대 {move:.0f}px 옮김, {w}x{h}→{Wn}x{Hn})")
     return out, move
 
 
@@ -4136,7 +4384,15 @@ def refine_geometry(flat):
                 flat, dev = p2, d2
     except Exception as e:
         log(f"    (기울기·휨 보정 실패: {e})")
+    if CURL_FLATTEN:
+        try:
+            flat, _ = curl_flatten(flat)  # 휜 종이(원통형 면) 펴기 — 줄이 실제로 곧아질 때만
+        except Exception as e:
+            log(f"    (입체 펴기 실패: {e})")
     return flat
+
+
+CURL_FLATTEN = True
 
 
 def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rectify=True,
