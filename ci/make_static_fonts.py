@@ -50,6 +50,11 @@ def fetch(path, src):
     if path.startswith("sys:"):
         with open(path[4:], "rb") as f:
             return f.read()
+    if path.startswith("url:"):  # url:https://... — 글꼴 만든 곳의 공식 배포 주소(네이버 한글한글 아름답게 등)
+        return _get(path[4:])
+    if path.startswith("local:"):  # local:ci/... — 저장소 안의 파일(라이선스 문서 등)
+        with open(path[6:], "rb") as f:
+            return f.read()
     if path.startswith("gh:"):
         own, repo, br, rest = path[3:].split("/", 3)
         loc = os.environ.get("FONT_GH_SRC")  # 로컬에 받아 둔 저장소들(폴더 이름 = 저장소 이름)
@@ -79,6 +84,8 @@ def _lic_key(path):
         return "sys:" + os.path.dirname(path[4:])
     if path.startswith("zip:"):
         return "zip:" + path[4:].split("!", 1)[0]
+    if path.startswith("url:"):
+        return path.rsplit("/", 1)[0]
     return os.path.dirname(path)
 
 
@@ -89,6 +96,9 @@ LICENSE_FILES = {
     "gh:spoqa/spoqa-han-sans/main": ["gh:spoqa/spoqa-han-sans/main/LICENSE"],
     "sys:/usr/share/fonts/truetype/dejavu": ["sys:/usr/share/doc/fonts-dejavu-core/copyright"],
     "zip:" + DEJAVU: ["zip:" + DEJAVU + "!dejavu-fonts-ttf-2.37/LICENSE", "sys:/usr/share/doc/fonts-dejavu-core/copyright"],
+    # 네이버 글꼴(마루 부리, 나눔스퀘어): 배포 주소에 라이선스 문서가 따로 없어 저장소에 OFL 전문을 둔다
+    "url:https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri": ["local:ci/licenses/naver-OFL.txt"],
+    "url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquare": ["local:ci/licenses/naver-OFL.txt"],
 }
 
 

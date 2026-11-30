@@ -155,9 +155,25 @@ class LibraryActivity : Activity(), Engine.Listener {
 
     // ───────────── 글꼴 추가 ─────────────
     private fun pickFonts() {
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        startActivityForResult(i, REQ_FONTS)
+        // 무엇을 넣으면 좋은지 먼저 알려 준다(한컴 문서의 본문 글꼴은 무료로 앱에 넣을 수 없어서, 사용자가 가진 글꼴을 넣는 게 가장 정확하다)
+        AlertDialog.Builder(this).setTitle("글꼴 추가")
+            .setMessage(
+                "원본 문서에 쓰인 글꼴 파일(.ttf .otf .ttc)을 넣으면 재구성이 더 똑같아져요.\n\n" +
+                "• 한컴(한글) 문서: PC의 C:\\Windows\\Fonts(또는 한컴 오피스 글꼴 폴더)에서 " +
+                "'함초롬바탕', '함초롬돋움', 'HY신명조', 'HY견고딕' 같은 글꼴 파일을 폰으로 옮겨 여기서 고르세요.\n" +
+                "• 워드 문서: '맑은 고딕', '바탕' 등.\n" +
+                "• 넣은 글꼴은 이 기기 안에서만 쓰고 다른 곳으로 보내지 않아요.\n\n" +
+                "글꼴이 없을 때 대신 쓰는 닮은 무료 글꼴\n" +
+                "  함초롬바탕·HY신명조·휴먼명조 → Noto Serif KR, 마루 부리, 나눔명조\n" +
+                "  함초롬돋움·맑은 고딕 → Noto Sans KR, 나눔고딕\n" +
+                "  HY견고딕·HY헤드라인 → 나눔스퀘어 ExtraBold, Gothic A1 Black"
+            )
+            .setPositiveButton("파일 고르기") { _, _ ->
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                startActivityForResult(i, REQ_FONTS)
+            }
+            .setNegativeButton("닫기", null).show()
     }
 
     @Deprecated("framework API")

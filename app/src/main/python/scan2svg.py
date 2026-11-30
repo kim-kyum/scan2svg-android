@@ -1481,7 +1481,9 @@ def _scan_font_file(path):
 def _scan_face(tt, path, i):
     out = []
     cmap = tt.getBestCmap() or {}
-    scripts = [s for s, probe in (("latin", "AaZz09"), ("hangul", "가한힣"), ("kana", "あア"), ("han", "漢字"))
+    # 한글 확인 글자는 자주 쓰는 2350자 안에서 고른다: 앱 글꼴 대부분은 크기를 줄이려고 2350자만 남겼다
+    # (예전에 '힣'(2350자 밖)으로 확인해서, 그런 글꼴 30여 개가 한글 줄에 한 번도 쓰이지 못했다)
+    scripts = [s for s, probe in (("latin", "AaZz09"), ("hangul", "가한글"), ("kana", "あア"), ("han", "漢字"))
                if all(ord(ch) in cmap for ch in probe)]
     if not scripts:
         return out
@@ -1489,7 +1491,8 @@ def _scan_face(tt, path, i):
     base = dict(path=path, index=i, family=_name(tt, (16, 1)), style=_name(tt, (17, 2)),
                 weight=int(os2.usWeightClass) if os2 else 400,
                 italic=bool(os2 and os2.fsSelection & 1) or bool(tt["post"].italicAngle),
-                psname=_name(tt, (6,)), scripts=scripts, var=None)
+                psname=_name(tt, (6,)), scripts=scripts, var=None,
+                hangul_full=sum(1 for c in cmap if 0xAC00 <= c <= 0xD7A3) >= 11000)
     if "fvar" in tt:  # 가변 글꼴: 이름 붙은 인스턴스마다 후보로
         axes = [a.axisTag for a in tt["fvar"].axes]
         for inst in tt["fvar"].instances:
@@ -1506,7 +1509,8 @@ def _scan_face(tt, path, i):
 
 def load_fonts(dirs, cache_path=None):
     """글꼴 폴더를 훑어 후보 목록을 만든다(글꼴 파일별 결과는 캐시)."""
-    cache_path = cache_path or os.path.join(CACHE_DIR or os.path.join(os.path.expanduser("~"), ".cache", "scan2svg"), "fonts.json")
+    # 이름의 v2: 한글 확인 방법을 바꿔서 예전 색인은 버리고 새로 훑는다
+    cache_path = cache_path or os.path.join(CACHE_DIR or os.path.join(os.path.expanduser("~"), ".cache", "scan2svg"), "fonts_v2.json")
     try:
         with open(cache_path, encoding="utf-8") as fh:
             cache = json.load(fh)
@@ -1572,6 +1576,13 @@ def _kw(lang):
 
 def _is_hangul(ch):
     return 0xAC00 <= ord(ch) <= 0xD7A3
+
+
+def face_ok(fc, need, text):
+    """글꼴이 그 줄을 그릴 수 있는가: 문자 체계가 맞고, 2350자만 남긴 한글 글꼴이면 그 줄의 한글을 모두 가졌는가."""
+    if not need <= set(fc.scripts):
+        return False
+    return getattr(fc, "hangul_full", True) or all(fc.supports(ch) for ch in text if _is_hangul(ch))
 
 
 # 글자를 놓는 방법은 두 가지다.
@@ -2381,7 +2392,7 @@ def match_fonts(fits, faces, stats, blur=None):
             clusters[-1].append(i)
         else:
             clusters.append([i])
-    cand = [prune_regional([fc for fc in faces if need[i] <= set(fc.scripts)], need[i]) for i in range(len(fits))]
+    cand = [prune_regional([fc for fc in faces if face_ok(fc, need[i], fits[i].text)], need[i]) for i in range(len(fits))]
     cand_set = [set(c) for c in cand]
     n_coarse = n_fine = 0
     table = [dict() for _ in fits]  # 줄별 {face: fit}
@@ -2648,8 +2659,8 @@ def rescue(fits, faces, lang, stats, good=0.93):
         for v in cands:
             f.set_words(v["words"])
             need = scripts_of(f.text)
-            ok = [fc for fc in faces if need <= set(fc.scripts)]
-            short = [fc for fc in dict.fromkeys(([cur["face"]] if cur else []) + doc) if need <= set(fc.scripts)]
+            ok = [fc for fc in faces if face_ok(fc, need, f.text)]
+            short = [fc for fc in dict.fromkeys(([cur["face"]] if cur else []) + doc) if face_ok(fc, need, f.text)]
             rs = [r for r in (f.fine(fc) for fc in short) if r]
             if max((r["score"] for r in rs), default=-1) < 0.85 and scans < 2:  # 이미 쓰인 글꼴로는 설명이 안 됨 → 전체 글꼴과 비교
                 scans += 1

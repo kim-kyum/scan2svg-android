@@ -30,6 +30,13 @@ ofl/songmyung/SongMyung-Regular.ttf |  |  | ks
 ofl/sunflower/Sunflower-Light.ttf |  |  | ks
 ofl/sunflower/Sunflower-Medium.ttf |  |  | ks
 ofl/sunflower/Sunflower-Bold.ttf |  |  | ks
+# ── 한글: 한컴 문서(함초롬바탕·HY신명조·휴먼명조, HY견고딕)와 학교 안내문에 흔한 모양에 가까운 것
+#    네이버 공식 배포 주소에서 받아 바꾸지 않고 그대로 넣는다(이름 칸 '='). 라이선스: ci/licenses/naver-OFL.txt
+url:https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-Regular.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-Bold.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquare/NanumSquareR.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquare/NanumSquareB.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquare/NanumSquareEB.ttf | =
 # ── 한글: 포스터·안내문에 흔한 것
 ofl/dohyeon/DoHyeon-Regular.ttf |  |  | ks
 ofl/jua/Jua-Regular.ttf |  |  | ks
