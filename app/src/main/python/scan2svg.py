@@ -3980,8 +3980,12 @@ def fit_primitive(M, u):
         iou, el = best
         if el["type"] == "rect":
             iou -= 0.015   # 고를 때 준 덤은 빼고 모서리 반지름을 견준다
-        if el["type"] == "ellipse" and el.get("angle") and abs(el["rx"] - el["ry"]) < 0.03 * max(el["rx"], el["ry"]):
-            best = (iou, {k_: v_ for k_, v_ in el.items() if k_ != "angle"})  # 원에 가까우면 회전은 의미 없다
+        if el["type"] == "ellipse" and abs(el["rx"] - el["ry"]) < 0.08 * max(el["rx"], el["ry"]):
+            # 이심률이 낮은 타원은 거의 다 원이다(사진의 원근으로 조금 눌린 원): 원으로, 회전은 의미 없다
+            r_ = (el["rx"] + el["ry"]) / 2
+            el = {k_: v_ for k_, v_ in el.items() if k_ != "angle"}
+            el["rx"] = el["ry"] = r_
+            best = (iou, el)
         if el["type"] == "rect" and el.get("rx", 0) > 0:  # 모서리 반지름은 넓이로 어림한 값 주변을 그려 보고 고른다
             for f in (0.45, 0.55, 0.65, 0.75, 0.85, 0.93, 1.07, 1.15):
                 e2 = dict(el, rx=el["rx"] * f)
@@ -4012,7 +4016,61 @@ def fit_primitive(M, u):
                 for e in els:
                     e["sw"] = float(np.median(sws))
             return _lines_to_rect(els, x, y, bw, bh)
-    return None
+    return _circle_split(M, u)
+
+
+def _circle_split(M, u):
+    """한 덩어리 안에 원(테두리)과 다른 획이 붙어 있으면(고리 있는 행성: 원 + 고리) 원을 따로 떼어 낸다.
+    돌려주는 값: [원, 나머지 조각들(기본 도형 또는 경로)…] 또는 None."""
+    h, w = M.shape
+    if min(h, w) < 20 or M.sum() < 60:
+        return None
+    dist = cv2.distanceTransform(M, cv2.DIST_L2, 3)
+    t = float(2 * np.median(dist[dist > 0.5])) if (dist > 0.5).any() else 2.0
+    g = cv2.GaussianBlur((M * 255).astype(np.uint8), (5, 5), 1.5)
+    cs = cv2.HoughCircles(g, cv2.HOUGH_GRADIENT, dp=1.2, minDist=max(h, w) / 4.0, param1=120, param2=16,
+                          minRadius=int(max(8, 5 * u)), maxRadius=int(max(h, w) / 2) + 2)
+    if cs is None:
+        return None
+    Md = cv2.dilate(M, np.ones((3, 3), np.uint8))
+    ang = np.linspace(0, 2 * np.pi, 144, endpoint=False)
+
+    def cover(cx, cy, r):
+        xs = np.round(cx + r * np.cos(ang)).astype(int)
+        ys = np.round(cy + r * np.sin(ang)).astype(int)
+        ok = (xs >= 0) & (xs < w) & (ys >= 0) & (ys < h)
+        return float(Md[ys[ok], xs[ok]].sum()) / len(ang)
+
+    best = None
+    for cx, cy, r in cs[0][:6]:
+        for dr in (-2, -1, 0, 1, 2):
+            c = cover(cx, cy, r + dr)
+            if best is None or c > best[0]:
+                best = (c, float(cx), float(cy), float(r + dr))
+    if best is None or best[0] < 0.8:
+        return None
+    _, cx, cy, r = best
+    circ = dict(type="ellipse", cx=cx + 0.5, cy=cy + 0.5, rx=r, ry=r, sw=max(1.0, t), stroke=1)
+    cm = (shape_mask(circ, M.shape) >= 128).astype(np.uint8)
+    cm = cv2.dilate(cm, np.ones((5, 5), np.uint8))
+    rest = M & (1 - cm)
+    explained = int((M & cm).sum())
+    if explained < 0.25 * M.sum() or rest.sum() < 0.05 * M.sum():
+        return None   # 원뿐이거나(이미 위에서 맞췄어야 함) 원이 거의 없는 덩어리
+    out = [circ]
+    n, lab, st, _ = cv2.connectedComponentsWithStats(rest, 8)
+    for i in range(1, n):
+        if st[i][4] < max(8, 2 * t * t):
+            continue
+        P = (lab == i).astype(np.uint8)
+        sub = None
+        if P.sum() < 0.9 * M.sum():
+            sub = fit_primitive(P, u)
+        if sub is None:
+            subs = trace_mask(P)
+            sub = [dict(type="path", subpaths=subs)] if subs else []
+        out += sub
+    return out
 
 
 def _lines_to_rect(els, x, y, bw, bh):
@@ -5107,6 +5165,25 @@ def _quad_from_hint(img, hint):
     return q0
 
 
+def _paper_fills_image(img):
+    """사진 가장자리(네 변의 얇은 띠) 가운데 셋 이상이 종이색(가운데 종이만큼 밝고 색이 거의 없음)이면 True:
+    종이가 사진을 꽉 채웠거나, 이미 잘라 낸 스캔·화면 캡처, 흰 바탕 위 종이."""
+    h, w = img.shape[:2]
+    k = min(1.0, 400.0 / max(h, w))
+    sm = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else img
+    g = cv2.cvtColor(sm, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    sat = cv2.cvtColor(sm, cv2.COLOR_BGR2HSV)[..., 1].astype(np.float32)
+    hh, ww = g.shape
+    core = g[hh // 4: 3 * hh // 4, ww // 4: 3 * ww // 4]
+    paper = float(np.percentile(core, 90))
+    if paper < 120:
+        return False
+    is_paper = (g > 0.8 * paper) & (sat < 55)
+    bw, bh = max(2, int(0.03 * ww)), max(2, int(0.03 * hh))
+    sides = [is_paper[:bh, :], is_paper[-bh:, :], is_paper[:, :bw], is_paper[:, -bw:]]
+    return sum(float(s.mean()) >= 0.8 for s in sides) >= 3
+
+
 def rectify_auto(img, max_side=2400):
     """용지 테두리로 펴되, 테두리가 사진 가장자리에 걸렸거나 글자·선의 방향과 어긋나면 내용(소실점)으로 편다.
     편 뒤 남은 작은 기울기는 straighten으로 마저 없앤다. 돌려주는 값: (그림 또는 None, page_mm, 폈나)."""
@@ -5116,11 +5193,34 @@ def rectify_auto(img, max_side=2400):
     #  - 아니면 엔진이 찾은 사각형. 네 변이 사진 안에 있으면 무조건 그것으로 자른다
     #  글자 방향으로 펴기는 사각형이 없거나 종이가 사진 밖으로 넘칠 때만 쓴다
     #  (예전엔 찾은 사각형을 글자 방향과 견줘 버리곤 해서, 옆 종이에 끌려 책상째 펴는 일이 있었다)
+    global _LAST_HOW, _LAST_3D
     quad, hinted = None, False
     if QUAD_HINT is not None:
         quad, hinted = _quad_from_hint(img, QUAD_HINT), True
     if quad is None:
         quad = find_page_quad(img)
+    # 종이가 사진을 꽉 채웠거나(이미 잘라 낸 스캔·화면 캡처·흰 바탕) 가장자리가 모두 종이색이면, 찾은 사각형이 작을 때
+    # 그것은 종이 테두리가 아니라 종이 안의 상자·표다 → 사진 전체를 쪽으로 보고 글자·선 방향으로 기울기만 편다
+    if _paper_fills_image(img):
+        a_img = float(img.shape[0] * img.shape[1])
+        a_q = float(cv2.contourArea(np.float32(quad))) if quad is not None else 0.0
+        if a_q < 0.55 * a_img:
+            log(f"    용지 펴기: 종이가 사진을 채움(찾은 사각형 {a_q / a_img:.0%}는 종이 안의 상자로 봄) → 사진 전체")
+            _LAST_3D = False
+            page = None
+            try:
+                vp = content_vps(img)
+                if vp is not None:
+                    page = rectify_by_content(img, vp, max_side)
+            except Exception as e:
+                log(f"    (내용으로 펴기 실패: {e})")
+            if page is None:
+                k = min(1.0, max_side / max(img.shape[:2]))
+                page = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else img.copy()
+                _LAST_HOW = "사진 전체"
+            else:
+                _LAST_HOW = "사진 전체+글자·선 방향"
+            return page, None, True
     vp = None
     inside_ok = quad is not None and (hinted or not quad_on_border(quad, img.shape))
     if not inside_ok:
@@ -5132,7 +5232,6 @@ def rectify_auto(img, max_side=2400):
             log(f"    (내용으로 펴기 실패: {e})")
             vp = None
     page, page_mm, how = None, None, ""
-    global _LAST_3D
     _LAST_3D = False
     if quad is not None and (inside_ok or vp is None or quad_agrees(quad, vp, img.shape)):
         page, page_mm = rectify(img, quad, max_side)
@@ -5153,7 +5252,6 @@ def rectify_auto(img, max_side=2400):
     if page is None and quad is not None:
         page, page_mm = rectify(img, quad, max_side)
         how = "테두리(내용 펴기 실패)"
-    global _LAST_HOW
     _LAST_HOW = how
     if page is None:
         return None, None, False
@@ -5463,14 +5561,40 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
             # 굵기는 보통·굵게 둘 다 그려 보고 잉크와 더 잘 맞는 쪽(엉뚱한 줄에 아주 굵은 글꼴이 붙지 않게)
             best = None
             tries = [default_face(faces, r["face"] if r else None, weight=w) for w in (400, 500, 700)]
+            ascii_line = sum(ch.isascii() for ch in f.text) >= 0.9 * max(1, len(f.text))
+            if ascii_line:   # 로마자·코드 줄: 고정폭(타자기꼴)도 그려 본다(python scan2svg.py … 같은 줄)
+                tries += [default_face(faces, None, weight=w, kind="mono") for w in (400, 700)]
             tries += [fc for fc in doc_faces if fc not in tries and f.text.strip() and all(fc.supports(ch) for ch in f.text if not ch.isspace())]
+            tries = [fc for i_, fc in enumerate(tries) if fc is not None and fc not in tries[:i_]]
             w_doc = doc_faces[0].weight if doc_faces else 400
             def adj(rr):  # 본문 굵기에서 멀어질수록 조금 깎는다(흐린 사진에서는 굵은 글꼴이 잉크를 더 덮어 점수가 오르기 쉽다)
                 return rr["score"] - 0.0001 * abs(rr["face"].weight - w_doc)
-            for df in tries:
-                rr = f.fine(df) if df is not None else None
-                if rr is not None and (best is None or adj(rr) > adj(best)):
-                    best = rr
+            # 로마자 줄은 OCR이 넣은 엉뚱한 띄어쓰기(photo. j pg)도 빼 본다: 짧은 조각(2글자 이하) 옆의 띄어쓰기를 하나씩·모두
+            variants = [f.text]
+            if ascii_line:
+                tk = f.text.split(" ")
+                idx = [j for j in range(len(tk) - 1) if (len(tk[j]) <= 2 or len(tk[j + 1]) <= 2)
+                       and not tk[j + 1].startswith("-") and not tk[j].startswith("-")]   # -o 같은 옵션은 그대로
+                for j in idx[:4]:
+                    variants.append(" ".join(tk[:j] + [tk[j] + tk[j + 1]] + tk[j + 2:]))
+                if len(idx) > 1:
+                    merged, j = [], 0
+                    while j < len(tk):
+                        cur = tk[j]
+                        while j + 1 < len(tk) and j in idx:
+                            j += 1
+                            cur += tk[j]
+                        merged.append(cur)
+                        j += 1
+                    variants.append(" ".join(merged))
+            text0, best_text = f.text, f.text
+            for vt in dict.fromkeys(variants):
+                f.set_words(vt.split(" "))
+                for df in tries:
+                    rr = f.fine(df)
+                    if rr is not None and (best is None or adj(rr) > adj(best)):
+                        best, best_text = rr, vt
+            f.set_words((best_text if best is not None else text0).split(" "))
             if best is not None and best["score"] >= 0.55:
                 r, f.result, ok, fallback = best, best, True, True
         f._rep = len(text_report)
