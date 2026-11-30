@@ -904,6 +904,13 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
                     val f = File(path)
                     if (f.exists() && f.length() > 0) {
                         val p = Store.addPage(doc, f)
+                        // 무음 찍기의 이어 찍은 장들(대표_b1.jpg …) → 쪽 폴더의 burst_1.jpg …(엔진이 겹쳐 잡음을 줄인다)
+                        for (k in 1..9) {
+                            val b = File(f.parentFile, f.nameWithoutExtension + "_b$k.jpg")
+                            if (!b.exists()) continue
+                            b.copyTo(File(p.dir(doc), "burst_$k.jpg"), overwrite = true)
+                            b.delete()
+                        }
                         Engine.enqueue(this, doc, p)
                         f.delete()
                     }

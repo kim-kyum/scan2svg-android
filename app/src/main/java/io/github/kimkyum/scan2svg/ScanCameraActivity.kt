@@ -130,7 +130,7 @@ class ScanCameraActivity : ComponentActivity() {
                     val an = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .setResolutionSelector(sel).build()
                     an.setAnalyzer(analysisPool) { img -> analyze(img) }
-                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, an)
+                    camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, an)
                 } else {
                     val cap = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                         .setResolutionSelector(sel).setTargetRotation(rot).build()
@@ -149,15 +149,31 @@ class ScanCameraActivity : ComponentActivity() {
     }
 
     /** 미리보기 한 장에서 종이 모서리를 찾는다(밝은 종이 영역 → 네 극점). 화면 좌표로 바꿔 덮개에 그린다. */
-    @Volatile private var grabTo: File? = null
+    private var camera: androidx.camera.core.Camera? = null
+
+    // 무음 찍기: 영상에서 연속 BURST장을 떼어 저장한다(첫 장 = 대표 파일, 나머지 = 대표_b1.jpg …).
+    // 엔진이 여러 장을 서로 맞춰 겹친 뒤 평균을 내 잡음을 줄인다(사진 찍기의 여러 장 합성과 같은 원리)
+    @Volatile private var burstFile: File? = null
+    @Volatile private var burstIndex = 0
+
+    private fun burstName(f: File, k: Int) = if (k == 0) f else File(f.parentFile, f.nameWithoutExtension + "_b$k.jpg")
 
     private fun analyze(img: ImageProxy) {
         try {
             val rot = img.imageInfo.rotationDegrees
-            grabTo?.let { f ->
-                grabTo = null
-                val ok = try { YuvJpeg.save(img, f, rot); true } catch (e: Throwable) { false }
-                runOnUiThread { if (ok) onSaved(f) else { busy = false; Ui.toast(this, "찍지 못했습니다") } }
+            burstFile?.let { f ->
+                val k = burstIndex
+                val ok = try { YuvJpeg.save(img, burstName(f, k), rot); true } catch (e: Throwable) { false }
+                if (!ok && k == 0) {
+                    burstFile = null
+                    runOnUiThread { busy = false; Ui.toast(this, "찍지 못했습니다") }
+                } else {
+                    burstIndex = k + 1
+                    if (burstIndex >= BURST || !ok) {
+                        burstFile = null
+                        runOnUiThread { onSaved(f) }
+                    }
+                }
             }
             val q = PaperFinder.find(img)  // 사진(센서 방향) 좌표 [x0,y0,…] 0..1
             val vw = overlay.width.toFloat(); val vh = overlay.height.toFloat()
@@ -222,10 +238,32 @@ class ScanCameraActivity : ComponentActivity() {
     private fun shoot() {
         if (busy) return
         val f = File(File(cacheDir, "camera").apply { mkdirs() }, "scan_${System.currentTimeMillis()}.jpg")
-        if (SILENT) {  // 다음에 들어오는 영상 한 장을 저장한다(소리 없음)
+        if (SILENT) {  // 종이 가운데에 초점을 맞춘 뒤, 이어지는 영상 여러 장을 저장한다(소리 없음)
             busy = true
-            overlay.flash()
-            grabTo = f
+            hint.text = "찍는 중… 가만히 들고 있어요"
+            var started = false
+            val go = Runnable {
+                if (started) return@Runnable
+                started = true
+                overlay.flash()
+                burstIndex = 0
+                burstFile = f
+            }
+            val cam = camera
+            val q = overlay.quad
+            if (cam != null && preview.width > 0) {
+                val cx = q?.let { (it[0] + it[2] + it[4] + it[6]) / 4 } ?: preview.width / 2f
+                val cy = q?.let { (it[1] + it[3] + it[5] + it[7]) / 4 } ?: preview.height / 2f
+                try {
+                    val pt = preview.meteringPointFactory.createPoint(cx, cy)
+                    val act = androidx.camera.core.FocusMeteringAction.Builder(pt,
+                        androidx.camera.core.FocusMeteringAction.FLAG_AF or androidx.camera.core.FocusMeteringAction.FLAG_AE)
+                        .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS).build()
+                    cam.cameraControl.startFocusAndMetering(act)
+                        .addListener(go, androidx.core.content.ContextCompat.getMainExecutor(this))
+                } catch (_: Exception) { go.run() }
+                overlay.postDelayed(go, 1500)  // 초점이 늦으면 그냥 찍는다
+            } else go.run()
             return
         }
         val cap = capture ?: return
@@ -285,6 +323,8 @@ class ScanCameraActivity : ComponentActivity() {
         const val EXTRA_FILES = "files"
         /** 소리 없이 찍기(카메라 영상에서 한 장). false면 보통 사진 찍기(셔터 소리가 날 수 있다) */
         const val SILENT = true
+        /** 무음 찍기 때 이어서 떼어 낼 영상 장수(엔진이 맞춰 겹쳐 평균) */
+        const val BURST = 5
     }
 }
 

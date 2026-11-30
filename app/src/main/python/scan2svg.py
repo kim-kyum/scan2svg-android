@@ -3835,6 +3835,7 @@ def prepare(src, max_side=2400, do_rectify=True):
     img = cv2.imread(src)
     if img is None:
         raise SystemExit(f"이미지를 열 수 없습니다: {src}")
+    img = merge_burst(img, src)
     page, page_mm, found = rectify_auto(img, max_side) if do_rectify else (None, None, False)
     if page is None:
         k = min(1.0, max_side / max(img.shape[:2]))
@@ -3852,6 +3853,58 @@ def prepare(src, max_side=2400, do_rectify=True):
 
 
 UPSCALE_SMALL = True  # 글자가 작게 찍힌 사진은 키워서 처리한다(메신저로 받아 줄어든 사진, 멀리서 찍은 두 쪽 등)
+
+
+def merge_burst(img, src):
+    """앱의 무음 찍기는 카메라 영상에서 여러 장(src.jpg + 같은 폴더의 burst_1.jpg …)을 이어서 떼어 낸다.
+    영상 한 장은 사진 찍기보다 잡음이 많으므로, 가장 선명한 장을 기준으로 나머지를 맞춰(ECC, 아핀) 겹치고 평균을 낸다.
+    흔들려 흐린 장(선명도가 기준의 70% 미만)이나 잘 맞지 않는 장(상관 0.9 미만)은 뺀다."""
+    import glob
+    paths = sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(src)), "burst_*.jpg")))
+    if not paths:
+        return img
+    try:
+        h, w = img.shape[:2]
+        k = 1000.0 / max(h, w)
+
+        def small_gray(f):
+            return cv2.cvtColor(cv2.resize(f, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+
+        def sharp(f):
+            return float(cv2.Laplacian(small_gray(f), cv2.CV_32F).var())
+
+        cand = [None] + paths  # None = img
+        scores = []
+        for p in cand:
+            f = img if p is None else cv2.imread(p)
+            scores.append(sharp(f) if f is not None and f.shape == img.shape else -1.0)
+        best = int(np.argmax(scores))
+        ref = img if cand[best] is None else cv2.imread(cand[best])
+        ref_g = small_gray(ref).astype(np.float32)
+        acc = ref.astype(np.float32)
+        n = 1
+        crit = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 60, 1e-5)
+        for i, p in enumerate(cand):
+            if i == best or scores[i] < 0.7 * scores[best]:
+                continue
+            f = img if p is None else cv2.imread(p)
+            warp = np.eye(2, 3, dtype=np.float32)
+            try:
+                cc, warp = cv2.findTransformECC(ref_g, small_gray(f).astype(np.float32), warp, cv2.MOTION_AFFINE, crit, None, 5)
+            except cv2.error:
+                continue
+            if cc < 0.9:
+                continue
+            warp[:, 2] /= k  # 작은 그림에서 구한 이동을 원래 크기로
+            acc += cv2.warpAffine(f, warp, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+            n += 1
+        if n < 2:
+            return ref
+        log(f"    무음 찍기 {len(cand)}장 중 {n}장을 맞춰 겹침(잡음 줄이기)")
+        return np.clip(acc / n + 0.5, 0, 255).astype(np.uint8)
+    except Exception as e:
+        log(f"    (여러 장 겹치기 실패: {e})")
+        return img
 
 
 def text_char_px(flat):
