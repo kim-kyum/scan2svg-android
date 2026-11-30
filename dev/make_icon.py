@@ -76,7 +76,7 @@ flap_st = cr + e2[1:] + e1[::-1][1:-1]
 flap = curve(flap_st)
 
 add([p + np.array([2.4, 3.0]) for p in paper], SHADOW, None, 0, mono=False)          # 종이 그림자
-add(paper, PAPER, mono="line")
+add(paper, PAPER, mono="line", tag="paper")
 # 여백선
 add(curve(seg(0.105, 0.06, 0.105, 0.94)), None, RULE, W_FINE, closed=False, mono=False)
 
@@ -114,7 +114,7 @@ cursive(TIP_T, 0.17, TIP_S, 3)
 
 # 말린 조각(종이 위에 얹힘): 그림자 → 조각 → 빗금
 add([p + np.array([-1.2, 1.4]) for p in flap], SHADOW, None, 0, mono=False)
-add(flap, PAPER_BACK, sw=W_IN, mono="line")
+add(flap, PAPER_BACK, sw=W_IN, mono="line", tag="flap")
 for a in (0.10, 0.2, 0.3, 0.42):                      # 접힌 자리 가까이 빗금(판화 느낌)
     i = int(a * (len(e1) - 1))
     p, q = F(*e1[i]), F(*e2[i])
@@ -133,37 +133,44 @@ def band(s0, s1, h0, h1=None):
 # 길이 41 → 1mm ≈ 0.29. 슬리브·심은 아이콘에서 보이도록 조금만 과장.
 # 사용자 규칙: 샤프 안쪽에는 아무 무늬(흰 줄·홈·광택)도 넣지 않는다 — 실루엣만으로 샤프답게.
 HW = 1.3                      # 몸통 반폭(지름 2.6 : 길이 41 ≈ 9 : 141)
-PW = W_FINE                   # 몸통 테두리(흑백판에선 굵기에 더해진다)
-LEAD, SLEEVE, CONE, BODY_END, CAP_END = 0.9, 2.5, 7.4, 36.4, 39.4
-CHAMF = 0.5                   # 뒤끝 모서리를 비스듬히 깎은 길이(둥글지 않고 적당히 각지게)
-LEAD_W, SLEEVE_W, CONE_W0 = 0.07, 0.19, 0.42
-def cone_w(s):                # 원뿔: 슬리브 끝에서 몸통까지 살짝 오목하게 넓어짐
+PW = W_FINE                   # 몸통 테두리(색판)
+# 고급 제도 샤프(로트링 600 느낌) 실루엣 — 바깥 윤곽만, 안쪽 선 없음.
+#  몸통 지름 약 9mm, 손잡이 약 8.1mm(몸통보다 살짝 가늚), 길이 약 14cm, 4mm 고정 슬리브, 길고 곧은 금속 원뿔, 클립, 납작한 끝 + 작은 노크.
+#  길이 41 → 1mm ≈ 0.29.
+LEAD, SLEEVE, CONE, GRIP, SHOULDER, BODY_END, CAP_END, KNOCK_END = 0.9, 2.1, 6.6, 15.4, 15.9, 36.0, 38.6, 39.8
+CHAMF = 0.35                  # 끝마개 모서리(납작하고 살짝 각지게)
+LEAD_W, SLEEVE_W, CONE_W0 = 0.07, 0.17, 0.32
+GRIP_W, KNOCK_W = HW * 0.89, 0.6
+def cone_w(s):                # 원뿔: 길고 거의 곧게(살짝 볼록)
     a = (s - SLEEVE) / (CONE - SLEEVE)
-    return CONE_W0 + (HW - CONE_W0) * a ** 1.35
-cone_s = np.linspace(SLEEVE, CONE, 14)
-CAP_W = HW                    # 끝마개도 몸통과 같은 굵기(굵기가 중간에 바뀌지 않게)
-outline_half = ([(0, LEAD_W * 0.6), (LEAD, LEAD_W), (LEAD, SLEEVE_W), (SLEEVE, SLEEVE_W)]
+    return CONE_W0 + (GRIP_W - CONE_W0) * a ** 0.85
+cone_s = np.linspace(SLEEVE, CONE, 10)
+outline_half = ([(0, LEAD_W * 0.5), (LEAD, LEAD_W), (LEAD, SLEEVE_W), (SLEEVE, SLEEVE_W)]
                 + [(s, cone_w(s)) for s in cone_s]
-                + [(BODY_END, HW), (BODY_END, CAP_W), (CAP_END - CHAMF, CAP_W), (CAP_END, CAP_W - CHAMF)])
-silhouette = [at(s, w) for s, w in outline_half] + [at(s, -w) for s, w in outline_half[::-1]]
+                + [(GRIP, GRIP_W), (SHOULDER, HW), (BODY_END, HW), (CAP_END - CHAMF, HW), (CAP_END, HW - CHAMF),
+                   (CAP_END, KNOCK_W), (KNOCK_END - 0.15, KNOCK_W), (KNOCK_END, KNOCK_W - 0.15)])
+def sym(half): return [at(s, w) for s, w in half] + [at(s, -w) for s, w in half[::-1]]
+silhouette = sym(outline_half)
 add([p + np.array([3.0, 1.0]) for p in silhouette], SHADOW, None, 0, mono=False)     # 그림자(색판)
-# 흑백판에서만: 둘레에 아주 가는 흰 틈(종이 테두리·글씨 줄과 붙어 보이지 않을 만큼만)
-add(silhouette, None, "HALO", 0.75, mono="halo")
-# 심 → 슬리브 → 원뿔 → 몸통 → 각진 끝(안쪽 무늬 없음)
-add(band(0.0, LEAD, LEAD_W * 0.6, LEAD_W), INK, INK, 0.1)
-add(band(LEAD, SLEEVE + 0.1, SLEEVE_W), BRASS, INK, 0.1)
-add([at(s, cone_w(s)) for s in cone_s] + [at(s, -cone_w(s)) for s in cone_s[::-1]], BRASS, sw=0.3)
-add(band(CONE, BODY_END, HW), BODY, sw=PW)
-add([at(BODY_END, CAP_W), at(CAP_END - CHAMF, CAP_W), at(CAP_END, CAP_W - CHAMF),
-     at(CAP_END, -(CAP_W - CHAMF)), at(CAP_END - CHAMF, -CAP_W), at(BODY_END, -CAP_W)], BODY, sw=PW)
-# 클립: 몸통에서 띄운 가는 판. 위끝(뒤끝 가까이)만 몸통에 붙고, 나머지는 몸통과 틈을 둔다.
-# 몸통 굵기는 클립 앞뒤로 그대로(클립은 몸통 밖에 따로 그린다).
-CLIP0, CLIP1, CLIP_GAP, CLIP_T = 27.0, CAP_END - CHAMF - 0.4, 0.95, 0.5
+add(silhouette, None, "HALO", 0.75, mono="halo")                                      # 흑백판: 속을 희게 + 윤곽 스케치
+# 색판 부품(흑백판에서는 그리지 않고 실루엣 윤곽만 쓴다)
+add(sym([(0, LEAD_W * 0.5), (LEAD, LEAD_W)]), INK, INK, 0.1)
+add(sym([(LEAD, SLEEVE_W), (SLEEVE, SLEEVE_W)]), BRASS, INK, 0.1)
+add(sym([(s, cone_w(s)) for s in cone_s]), BRASS, sw=0.3)
+add(sym([(CONE, GRIP_W), (GRIP, GRIP_W)]), BRASS, sw=0.3)
+add(sym([(GRIP, GRIP_W), (SHOULDER, HW), (BODY_END, HW)]), BODY, sw=PW)
+add(sym([(BODY_END, HW), (CAP_END - CHAMF, HW), (CAP_END, HW - CHAMF)]), BODY, sw=PW)
+add(sym([(CAP_END, KNOCK_W), (KNOCK_END - 0.15, KNOCK_W), (KNOCK_END, KNOCK_W - 0.15)]), BRASS, sw=0.3)
+# 클립: 몸통에서 띄운 납작한 판. 위끝만 짧은 다리로 몸통에 붙고, 아래 끝은 네모나게 끊고 몸통 쪽으로 살짝 꺾임.
+# 몸통 굵기는 클립 앞뒤로 그대로.
+CLIP0, CLIP1, CLIP_GAP, CLIP_T = 25.6, BODY_END - 0.2, 0.75, 0.55
 CW0, CW1 = HW + CLIP_GAP, HW + CLIP_GAP + CLIP_T
-clip = [at(CLIP0 + 0.3, CW0), at(CLIP1 - 1.0, CW0), at(CLIP1 - 1.0, HW - 0.1), at(CLIP1, HW - 0.1),
-        at(CLIP1, CW1), at(CLIP0 + 0.4, CW1), at(CLIP0, CW0 + CLIP_T * 0.5)]
+clip = [at(CLIP0 + 0.9, CW0), at(CLIP1 - 1.2, CW0), at(CLIP1 - 1.2, HW - 0.05), at(CLIP1, HW - 0.05),
+        at(CLIP1, CW1), at(CLIP0 + 0.6, CW1), at(CLIP0, CW1 - 0.25), at(CLIP0, HW + 0.4), at(CLIP0 + 0.4, HW + 0.35)]
 add(clip, BRASS, INK, 0.3, tag="clip")
-
+# 부품 경계선(사용자 허락): 원뿔/손잡이, 손잡이/몸통, 몸통/끝마개 — 짧은 가로 획만. 무늬·홈은 넣지 않는다.
+for s_, w_ in ((CONE, GRIP_W), (SHOULDER, HW), (BODY_END, HW)):
+    add([at(s_, w_), at(s_, -w_)], None, INK, 0.3, closed=False, mono=False, tag="pen_line")
 # 종이 윗변이 펜과 겹치는 곳(펜 끝에서 얼마나): 클립과 겹치지 않는지 확인용
 pp = np.array(paper, np.float32)
 cross = next(s for s in np.arange(0, 45, 0.1) if cv2.pointPolygonTest(pp, tuple(map(float, at(s, 0))), False) < 0)
@@ -194,7 +201,7 @@ BW_BG, BW_INK = "#FFFFFF", "#111111"   # 기본 아이콘: 흰 바탕에 검은 
 # 모서리에서 조금 삐져나가고, 잉크가 반쯤 비쳐(겹친 곳만 진함) 흐릿하다. 칠한 덩어리는 없다.
 # 샤프는 윤곽만 긋고 속은 흰색(뒤의 글줄·종이 테두리를 가림). 샤프 안쪽에는 아무 선도 넣지 않는다.
 SK = np.random.default_rng(11)
-INK_A = 0.78                  # 첫 획 잉크 진하기(겹치면 더 진해짐)
+INK_A = 0.92                  # 첫 획 잉크 진하기(겹치면 더 진해짐) — 진한 펜
 def resample(pts, closed, step):
     P = np.array(pts, float)
     if closed: P = np.vstack([P, P[:1]])
@@ -254,58 +261,99 @@ def split_corners(P, closed, ang=38):
         for i0, i1 in zip(b[:-1], b[1:]): pieces.append(P2[i0:i1 + 1])
     return [p for p in pieces if len(p) > 2]
 
-def gesture(P, w, wob=0.12, over=0.9):
-    # 한 번에 휙 그은 획: 시작은 살짝 눌러 짧게, 끝은 길게 빼며 가늘어짐. 흔들림은 느리고 작게.
+# 요소마다 획 성격을 다르게, 그러나 같은 펜(같은 잉크·같은 끝 빼기·같은 흐림)으로 통일:
+#  종이 — 크게 휘두른 굵은 획, 흔들림 크고, 모서리에서 많이 삐져나가고, 두세 번 덧그음
+#  말린 귀퉁이 — 짧고 조금 가는 획, 두 번
+#  손글씨 — 가늘고 빠른 한 번
+#  샤프 — 가장 단정한 가는 획(흔들림 작게), 바짝 붙여 두 번
+STYLE = {
+    "paper":  dict(w=0.9, wob=0.26, jit=0.025, over=1.6, passes=3, off=0.4, full=True),   # 종이: 변마다 길게, 두세 번 덧긋기
+    "flap":   dict(w=0.7, wob=0.15, jit=0.025, over=1.0, passes=2, off=0.3, full=True),
+    "script": dict(w=0.5, wob=0.05, jit=0.035, over=0.35, passes=1, off=0.0),
+    "pen":    dict(w=0.55, wob=0.07, jit=0.035, over=0.9, passes=2, off=0.16),
+    "clip":   dict(w=0.45, wob=0.05, jit=0.03, over=0.6, passes=1, off=0.0),
+}
+
+def gesture(P, w, wob=0.12, jit=0.04, over=0.9):
+    # 한 번에 휙 그은 획: 시작은 살짝 눌러 짧게, 끝은 길게 빼며 가늘어짐. 느린 흔들림 + 잔떨림(거친 맛).
     P = np.array(P, float)
     if len(P) < 2: return None
     _, T = normals(P)
     e0 = over * SK.uniform(0.15, 0.6); e1 = over * SK.uniform(0.6, 1.6)
     P = np.vstack([P[0] - T[0] * e0, P, P[-1] + T[-1] * e1])
-    P, q = resample(P, False, 0.35)
+    P, q = resample(P, False, 0.3)
     if len(P) < 4: return None
     N, _ = normals(P)
     a = np.zeros_like(q)
-    for wl in (11.0, 4.5):
-        a += wob * (1 if wl > 5 else 0.45) * np.sin(q * 2 * math.pi / wl + SK.uniform(0, 6.3))
+    for wl, amp in ((11.0, wob), (4.5, wob * 0.45), (1.6, jit), (0.75, jit * 0.55)):
+        a += amp * np.sin(q * 2 * math.pi / wl + SK.uniform(0, 6.3))
     P = P + N * a[:, None]
     N, _ = normals(P)
-    u = q / q[-1]
-    start = np.clip(u / 0.1, 0.35, 1.0)
-    end = np.clip((1 - u) / 0.32, 0.06, 1.0) ** 0.8
-    press = 0.8 + 0.25 * np.sin(q * 2 * math.pi / SK.uniform(6, 12) + SK.uniform(0, 6.3))
-    half = w * start * end * press / 2
-    return np.vstack([P + N * half[:, None], (P - N * half[:, None])[::-1]])
+    # 실제 펜처럼 굵기는 거의 일정. 채운 띠 대신 진짜 획(둥근 끝·둥근 꺾임)으로 그려서
+    # 손글씨의 뾰족한 꺾임에서 띠가 접혀 생기던 흰 구멍이 없다.
+    # 굵기 변화: 시작 0.4만 살짝 가늘게, 끝 0.8은 짧게 빠지며 가늘게, 가운데는 2.5 길이마다 ±6% 필압.
+    Lq = q[-1]
+    segs = []
+    i_s = int(np.searchsorted(q, min(0.4, Lq * 0.15)))
+    i_e = int(np.searchsorted(q, max(Lq - 0.8, Lq * 0.8)))
+    if i_s >= 1: segs.append((P[:i_s + 1], w * 0.8))
+    k0 = i_s
+    while k0 < i_e:
+        k1 = min(i_e, int(np.searchsorted(q, q[k0] + 2.5)))
+        if k1 <= k0: k1 = i_e
+        segs.append((P[k0:k1 + 1], w * (1.0 + SK.uniform(-0.06, 0.06))))
+        k0 = k1
+    if i_e < len(P) - 1: segs.append((P[i_e:], w * 0.55))
+    return [s_ for s_ in segs if len(s_[0]) >= 2]
 
 sk_shapes = []
-def sk_add(poly, alpha=INK_A):
-    if poly is None: return
-    sk_shapes.append(dict(fill=BW_INK, stroke=None, sw=0, pts=np.array(poly), closed=True, mono=True, alpha=alpha))
+def sk_add(segs, alpha=1.0, whole=False):
+    # whole: 한 줄로 이어 한 번에(반투명 덧긋기 — 조각 이음새에서 진한 점이 생기지 않게)
+    if not segs: return
+    if whole:
+        P = np.vstack([s_[0] for s_ in segs]); w_ = float(np.mean([s_[1] for s_ in segs]))
+        segs = [(P, w_)]
+    for pts_, w_ in segs:
+        sk_shapes.append(dict(fill=None, stroke=BW_INK, sw=w_, pts=np.array(pts_), closed=False, mono=True, alpha=alpha))
 def sk_white(poly):
     sk_shapes.append(dict(fill=BW_BG, stroke=None, sw=0, pts=np.array(poly), closed=True, mono="white"))
 
-def sketch_outline(pts, closed, w, passes=2, ang=38):
+def sketch_outline(pts, closed, st, ang=38):
     for piece in split_corners(pts, closed, ang):
-        sk_add(gesture(piece, w))
-        if passes > 1 and len(piece) > 6:              # 두 번째 획: 살짝 어긋나게, 더 가늘고 흐리게, 일부만
-            n_ = len(piece); a0 = SK.integers(0, max(1, n_ // 4)); a1 = n_ - SK.integers(0, max(1, n_ // 4))
-            sk_add(gesture(piece[a0:a1] + SK.normal(0, 0.28, 2), w * 0.6, wob=0.18), INK_A * 0.6)
+        L = float(np.sum(np.linalg.norm(np.diff(piece, axis=0), axis=1)))
+        over = min(st["over"], 0.3 * L)                  # 짧은 획(작은 턱·모서리)은 조금만 삐져나가게
+        wob = st["wob"] * min(1.0, L / 6.0)              # 짧은 획은 덜 흔들리게
+        sk_add(gesture(piece, st["w"] * (0.8 if L < 2 else 1.0), wob, st["jit"] * min(1.0, L / 3.0), over))
+        if L < 4: continue                               # 짧은 획은 한 번만
+        for k in range(1, st["passes"]):                 # 덧긋기: 조금 어긋나게, 더 가늘고 흐리게, 일부만
+            if len(piece) < 7: break
+            n_ = len(piece); cut_ = max(1, n_ // (12 if st.get("full") else 3))   # full: 덧긋기도 변 거의 끝까지 길게
+            a0 = SK.integers(0, cut_); a1 = n_ - SK.integers(0, cut_)
+            sk_add(gesture(piece[a0:a1] + SK.normal(0, st["off"], 2), st["w"] * (0.62 - 0.12 * k),
+                           st["wob"] * 1.3, st["jit"] * 1.2, st["over"] * 1.2), INK_A * (0.62 - 0.12 * k), whole=True)
 
-for sh in shapes:
-    if sh["mono"] == "halo":                            # 샤프 실루엣: 속을 희게 + 윤곽만 휙휙
+for i_sh, sh in enumerate(shapes):
+    SK = np.random.default_rng(1000 + i_sh)             # 요소마다 따로: 한 요소를 고쳐도 다른 요소의 획 모양은 그대로
+    if sh["mono"] == "halo":                            # 샤프 실루엣: 속을 희게 + 윤곽만
         sk_white(sh["pts"])
-        sketch_outline(sh["pts"], True, 0.5, passes=2, ang=30)
+        sketch_outline(sh["pts"], True, STYLE["pen"], ang=28)
         continue
     if sh.get("tag") == "clip":
         sk_white(sh["pts"])
-        sketch_outline(sh["pts"], True, 0.38, passes=1, ang=30)
+        sketch_outline(sh["pts"], True, STYLE["clip"], ang=28)
+        continue
+    if sh.get("tag") == "pen_line":                     # 부품 경계: 샤프 획으로 짧게 한 번(삐져나감 없이)
+        st = STYLE["pen"]
+        sk_add(gesture(sh["pts"], st["w"] * 0.8, 0.02, 0.02, 0.05))
         continue
     if not sh["mono"]: continue
     if sh["fill"] and sh["mono"] is True: continue      # 샤프 부품(채움)은 그리지 않는다 — 실루엣 윤곽으로 대신
     if not (sh["stroke"] and sh["sw"] > 0): continue
-    if sh["closed"] or sh["sw"] >= W_OUT * 0.9:          # 종이·말린 귀퉁이
-        sketch_outline(sh["pts"], sh["closed"], 0.78, passes=2)
-    else:                                               # 손글씨: 한 번, 가늘게
-        sk_add(gesture(sh["pts"], 0.42, wob=0.04, over=0.25))
+    if sh.get("tag") in ("paper", "flap"):
+        sketch_outline(sh["pts"], sh["closed"], STYLE[sh["tag"]])
+    else:                                               # 손글씨
+        st = STYLE["script"]
+        sk_add(gesture(sh["pts"], st["w"], st["wob"], st["jit"], st["over"]))
 def vector(include_bg, mono=False, bw=False):
     # bw: 흑백판(색 아이콘의 "단색에 들어가는 도형"만, 검은색으로)
     ink = "#000000" if mono else BW_INK
@@ -332,6 +380,7 @@ def vector(include_bg, mono=False, bw=False):
         if sh["stroke"] and sh["sw"] > 0:
             a.append(f'android:strokeColor="{ink if one else sh["stroke"]}" android:strokeWidth="{sh["sw"]:.2f}" '
                      'android:strokeLineCap="round" android:strokeLineJoin="round"')
+            if one and sh.get("alpha") is not None and sh["alpha"] < 1: a.append(f'android:strokeAlpha="{sh["alpha"]:.2f}"')
         if not a: continue
         s.append(f'    <path {" ".join(a)} android:pathData="{pd(sh["pts"], sh["closed"])}" />')
     s.append('</vector>')
@@ -369,8 +418,10 @@ def render(mono=False):     # mono=True: 흑백판(기본 아이콘)
             if mono: cv2.fillPoly(img, [ip(sh["pts"])], hexc(BW_BG), cv2.LINE_AA, shift=4)
             continue
         if mono and not sh["mono"]: continue
-        if mono and sh.get("alpha"):
-            m = np.zeros(img.shape[:2], np.uint8); cv2.fillPoly(m, [ip(sh["pts"])], 255, cv2.LINE_AA, shift=4)
+        if mono and sh.get("alpha") is not None:
+            m = np.zeros(img.shape[:2], np.uint8)
+            if sh["fill"]: cv2.fillPoly(m, [ip(sh["pts"])], 255, cv2.LINE_AA, shift=4)
+            else: cv2.polylines(m, [ip(sh["pts"])], False, 255, max(1, int(round(sh["sw"] * SC))), cv2.LINE_AA, shift=4)
             al = (m.astype(np.float32) / 255 * sh["alpha"])[..., None]
             img[:] = (img * (1 - al) + np.array(hexc(BW_INK), np.float32) * al).astype(np.uint8)
             continue
