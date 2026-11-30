@@ -182,24 +182,45 @@ class ScanCameraActivity : ComponentActivity() {
     @Volatile private var burstFile: File? = null
     @Volatile private var burstIndex = 0
 
-    private fun burstName(f: File, k: Int) = if (k == 0) f else File(f.parentFile, f.nameWithoutExtension + "_b$k.jpg")
+    // 장마다 손실 없는 원본(대표_bK.yuv)을 따로 쓰는 일꾼 한 명. 영상 받는 쪽은 바이트만 떠서 넘기고 곧바로 다음 장을 받는다
+    private val writer = Executors.newSingleThreadExecutor()
+    private val pending = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var burstFirst: ByteArray? = null
+    @Volatile private var burstFail = false
 
     private fun analyze(img: ImageProxy) {
         try {
             val rot = img.imageInfo.rotationDegrees
-            burstFile?.let { f ->
+            val bf = burstFile
+            if (bf != null) {
+                // 여러 장 찍는 동안에는 종이 찾기를 쉬고 영상을 빠짐없이 받는다(이어진 장일수록 서로 잘 맞는다)
+                if (pending.get() >= 3) return  // 쓰기가 밀리면 이 장은 건너뜀(메모리를 아끼려고)
                 val k = burstIndex
-                val ok = try { YuvJpeg.save(img, burstName(f, k), rot, f35); true } catch (e: Throwable) { false }
-                if (!ok && k == 0) {
-                    burstFile = null
-                    runOnUiThread { busy = false; Ui.toast(this, "찍지 못했습니다") }
-                } else {
-                    burstIndex = k + 1
-                    if (burstIndex >= BURST || !ok) {
-                        burstFile = null
-                        runOnUiThread { onSaved(f) }
+                val w = img.width; val h = img.height
+                val data = try { YuvJpeg.nv21(img) } catch (_: Throwable) { null }
+                if (data == null) { burstFail = true } else {
+                    if (k == 0) burstFirst = data
+                    pending.incrementAndGet()
+                    writer.execute {
+                        try { YuvJpeg.saveRaw(data, w, h, rot, File(bf.parentFile, bf.nameWithoutExtension + "_b$k.yuv")) }
+                        catch (_: Throwable) { if (k == 0) burstFail = true }
+                        finally { pending.decrementAndGet() }
                     }
                 }
+                burstIndex = k + 1
+                if (burstIndex >= BURST || burstFail) {
+                    burstFile = null
+                    val first = burstFirst
+                    burstFirst = null
+                    // 마지막에: 첫 장을 JPEG로(문서함 미리보기·원본용, 회전·초점거리는 EXIF로)
+                    writer.execute {
+                        val ok = first != null && try { YuvJpeg.saveJpeg(first, w, h, bf, rot, f35); true } catch (_: Throwable) { false }
+                        runOnUiThread {
+                            if (ok) onSaved(bf) else { busy = false; Ui.toast(this, "찍지 못했습니다") }
+                        }
+                    }
+                }
+                return
             }
             val kq = PaperFinder.find(img)  // 빠른 찾기: 사진(센서 방향) 좌표 [x0,y0,…] 0..1
             val kEdge = PaperFinder.lastTouchesEdge
@@ -299,6 +320,8 @@ class ScanCameraActivity : ComponentActivity() {
                 started = true
                 overlay.flash()
                 burstIndex = 0
+                burstFail = false
+                burstFirst = null
                 burstFile = f
             }
             val cam = camera
@@ -344,6 +367,7 @@ class ScanCameraActivity : ComponentActivity() {
         super.onDestroy()
         analysisPool.shutdown()
         pyPool.shutdown()
+        writer.shutdown()
     }
 
     /** 찾은 종이 테두리를 그리는 덮개 */
@@ -376,14 +400,15 @@ class ScanCameraActivity : ComponentActivity() {
         const val EXTRA_FILES = "files"
         /** 소리 없이 찍기(카메라 영상에서 한 장). false면 보통 사진 찍기(셔터 소리가 날 수 있다) */
         const val SILENT = true
-        /** 무음 찍기 때 이어서 떼어 낼 영상 장수(엔진이 맞춰 겹쳐 평균) */
-        const val BURST = 5
+        /** 무음 찍기 때 이어서 떼어 낼 영상 장수(엔진이 맞춰 겹쳐 합친다 — 폰 카메라의 여러 장 합성과 같은 원리, 장수도 비슷하게) */
+        const val BURST = 12
     }
 }
 
 /** 카메라 영상 한 장(YUV_420_888)을 JPEG 파일로. 회전은 EXIF에 적는다(엔진·보기 모두 EXIF를 따른다). */
 object YuvJpeg {
-    fun save(img: ImageProxy, f: File, rotation: Int, focal35mm: Int = 0) {
+    /** 영상 한 장 → NV21 바이트(밝기 전부 + V,U 번갈아). 여러 장 합성용으로 손실 없이 빠르게 떠 둔다 */
+    fun nv21(img: ImageProxy): ByteArray {
         val w = img.width; val h = img.height
         val nv21 = ByteArray(w * h * 3 / 2)
         val y = img.planes[0]; val u = img.planes[1]; val v = img.planes[2]
@@ -397,10 +422,35 @@ object YuvJpeg {
         // 색(V,U 번갈아 = NV21)
         val ub = u.buffer; val vb = v.buffer
         val ur = u.rowStride; val up = u.pixelStride; val vr = v.rowStride; val vp = v.pixelStride
-        for (r in 0 until h / 2) for (c in 0 until w / 2) {
+        // 대부분의 폰은 V 평면 버퍼가 이미 V,U,V,U… 로 놓여 있다 → 줄째로 복사(한 점씩보다 수십 배 빠르다)
+        val interleaved = up == 2 && vp == 2 && ur == vr && vb.capacity() >= 2 &&
+            (0 until 32).all { i -> val j = (i * 7919) % (ub.capacity() - 1); vb.get(j + 1) == ub.get(j) }
+        if (interleaved) {
+            for (r in 0 until h / 2) {
+                val start = r * vr
+                val n = min(w, vb.capacity() - start)
+                vb.position(start); vb.get(nv21, o, n)
+                if (n < w) nv21[o + w - 1] = ub.get(start + w - 2)  // 마지막 줄의 끝 U 한 바이트
+                o += w
+            }
+        } else for (r in 0 until h / 2) for (c in 0 until w / 2) {
             nv21[o++] = vb.get(r * vr + c * vp)
             nv21[o++] = ub.get(r * ur + c * up)
         }
+        return nv21
+    }
+
+    /** NV21을 손실 없이 파일로: 머리 16바이트("NV21", 가로, 세로, 회전 — 작은 끝 정수) + 바이트 그대로. 엔진이 읽는다 */
+    fun saveRaw(nv21: ByteArray, w: Int, h: Int, rotation: Int, f: File) {
+        val hd = java.nio.ByteBuffer.allocate(16).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        hd.put("NV21".toByteArray()); hd.putInt(w); hd.putInt(h); hd.putInt(rotation)
+        f.outputStream().use { it.write(hd.array()); it.write(nv21) }
+    }
+
+    fun save(img: ImageProxy, f: File, rotation: Int, focal35mm: Int = 0) =
+        saveJpeg(nv21(img), img.width, img.height, f, rotation, focal35mm)
+
+    fun saveJpeg(nv21: ByteArray, w: Int, h: Int, f: File, rotation: Int, focal35mm: Int = 0) {
         f.outputStream().use { out ->
             android.graphics.YuvImage(nv21, android.graphics.ImageFormat.NV21, w, h, null)
                 .compressToJpeg(android.graphics.Rect(0, 0, w, h), 95, out)

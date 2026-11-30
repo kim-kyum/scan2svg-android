@@ -136,7 +136,7 @@ def find_page_quad(img, side=900.0, refine=True):
                 otsu_q = q
             cands.append(q)
     # 3) 긴 직선 넷의 조합
-    cands += _line_quads(edges, sw, sh)
+    cands += _line_quads(edges, sw, sh, chan=L)
     # 4) '종이다움'(밝고 색이 없음) 그림: 밝기가 비슷한 연한 색 책상(하늘색 등) 위의 흰 종이도 경계가 또렷해진다.
     #    가운데(대개 종이)의 색을 기준으로 비슷한 곳을 이어, 가운데에 닿은 덩어리를 종이로 본다
     P = _paperness(lab)
@@ -147,7 +147,7 @@ def find_page_quad(img, side=900.0, refine=True):
             if q is not None:
                 cands.append(q)
     eP = cv2.Canny(P, 10, 30)
-    cands += _line_quads(eP, sw, sh)
+    cands += _line_quads(eP, sw, sh, chan=P)
     gxP = cv2.Sobel(P.astype(np.float32), cv2.CV_32F, 1, 0, ksize=3)
     gyP = cv2.Sobel(P.astype(np.float32), cv2.CV_32F, 0, 1, ksize=3)
 
@@ -184,6 +184,8 @@ def find_page_quad(img, side=900.0, refine=True):
         if otsu_q is not None and scores[0] > 0 and fin[0] == 0.0:  # 아래 '밝기 이진화 우선' 비교에 쓰인다
             fin[0] = scores[0] * inside_ok(cands[0]) ** 2
         scores = fin
+    global _QUAD_DEBUG
+    _QUAD_DEBUG = dict(cands=cands, scores=scores, raw=[raw[rep[i]] for i in range(len(cands))], bi=-1, k=k, n_old=n_old)
     if not scores or max(scores) < 0.25:
         return None
     bi = int(np.argmax(scores))
@@ -191,6 +193,7 @@ def find_page_quad(img, side=900.0, refine=True):
     # 밝기 이진화(예전 방식)가 거의 같은 점수면 그것을 쓴다 — 잘 되던 사진에서 결과가 흔들리지 않게
     if otsu_q is not None and scores[0] >= 0.9 * max(scores):
         best, bi = otsu_q, 0
+    _QUAD_DEBUG["bi"] = bi
     if not refine:  # 카메라 미리보기: 빠르게(작은 그림 좌표 그대로)
         return best.astype(np.float32) / k
     return _refine_quad(img, best.astype(np.float32) / k, use_paperness=bi >= n_old)
@@ -204,12 +207,41 @@ def _paper_inside_fn(P, sw, sh):
     if ref < 60:
         return None
     pl = (Pc > ref - max(18.0, 0.12 * ref)).astype(np.uint8)
+    # 바깥 검사: 종이 테두리라면 변 바로 바깥은 종이가 아니어야 한다(책상). 종이 안의 글자 줄·인쇄된 선을 변으로
+    # 잘못 잡은 사각형은 그 변 바깥이 여전히 종이라 걸러진다. 흰 책상처럼 사진 대부분이 '종이 같음'이면 쓰지 않는다
+    use_out = float(pl.mean()) < 0.6
+    ts = np.linspace(0.1, 0.9, 40)
+    offs = np.array([5.0, 9.0, 13.0])
+
+    def outside_factor(q):
+        q = np.asarray(q, np.float64)
+        ctr = q.mean(0)
+        worst = 0.0
+        for i in range(4):
+            a, b = q[i], q[(i + 1) % 4]
+            d = b - a
+            L = np.hypot(*d)
+            if L < 1:
+                continue
+            nrm = np.array([-d[1], d[0]]) / L
+            if (ctr - a) @ nrm > 0:
+                nrm = -nrm  # 바깥쪽
+            p = a[None, None] + ts[:, None, None] * d[None, None] + offs[None, :, None] * nrm[None, None]
+            x, y = np.round(p[..., 0]).astype(int), np.round(p[..., 1]).astype(int)
+            ok = (x >= 0) & (x < sw) & (y >= 0) & (y < sh)
+            if ok.mean() < 0.5:
+                continue  # 사진 밖 — 종이가 화면을 넘친 변
+            worst = max(worst, float(pl[y[ok], x[ok]].mean()))
+        return 1.0 - min(0.8, max(0.0, (worst - 0.35) / 0.5))
 
     def f(q):
         m = np.zeros((sh, sw), np.uint8)
         cv2.fillConvexPoly(m, np.round(q).astype(np.int32), 1)
         a = int(m.sum())
-        return float((pl & m).sum()) / a if a else 0.0
+        r = float((pl & m).sum()) / a if a else 0.0
+        if use_out:
+            r *= math.sqrt(outside_factor(q))  # f()²으로 쓰이므로 바깥 몫은 한 번만 곱해지게
+        return r
     return f
 
 
@@ -333,17 +365,30 @@ def _mask_quad(th, min_frac=0.2):
     return np.array([_intersect(lines[i - 1], lines[i]) for i in range(4)], np.float32)
 
 
-def _line_quads(edges, sw, sh, per_side=5):
-    """허프 변환으로 찾은 긴 직선 가운데 위·아래·왼쪽·오른쪽 후보를 몇 개씩 골라 네 변의 조합을 만든다."""
+def _line_quads(edges, sw, sh, per_side=6, chan=None):
+    """허프 변환으로 찾은 긴 직선 가운데 위·아래·왼쪽·오른쪽 후보를 몇 개씩 골라 네 변의 조합을 만든다.
+    chan(그 경계를 찾은 밝기/종이다움 그림)을 주면, 양쪽 밝기가 같은 직선(종이 안의 글자 줄·인쇄된 선)은 뺀다
+    — 긴 글자 줄이 '가장 긴 직선' 자리를 차지해 진짜 종이 테두리가 후보에서 빠지곤 했다."""
     segs = cv2.HoughLinesP(edges, 1, np.pi / 360, threshold=50, minLineLength=int(0.2 * min(sw, sh)), maxLineGap=25)
     if segs is None:
         return []
     side = {"t": [], "b": [], "l": [], "r": []}
+    tt = np.linspace(0.05, 0.95, 24)
     for x1, y1, x2, y2 in segs.reshape(-1, 4).astype(np.float32):
         dx, dy = x2 - x1, y2 - y1
         ln = math.hypot(dx, dy)
         ang = abs(math.degrees(math.atan2(dy, dx))) % 180
         p, d = np.array([x1, y1]), np.array([dx, dy]) / ln
+        if chan is not None:
+            nv = np.array([-d[1], d[0]])
+            pts = p[None] + (tt * ln)[:, None] * d[None]
+            sa = pts + 6 * nv
+            sb = pts - 6 * nv
+            ia = np.clip(np.round(sa).astype(int), 0, [sw - 1, sh - 1])
+            ib = np.clip(np.round(sb).astype(int), 0, [sw - 1, sh - 1])
+            diff = np.abs(chan[ia[:, 1], ia[:, 0]].astype(np.float32) - chan[ib[:, 1], ib[:, 0]].astype(np.float32))
+            if float(np.median(diff)) < 5:
+                continue
         if ang < 30 or ang > 150:
             side["t" if (y1 + y2) / 2 < sh / 2 else "b"].append((ln, p, d))
         elif 60 < ang < 120:
@@ -526,12 +571,45 @@ def _refine_quad(img, quad, use_paperness=False):
     return np.array([_intersect(lines[i - 1], lines[i]) for i in range(4)], np.float32)
 
 
+def true_aspect(quad, shape, f=None):
+    """찍힌 사각형의 실제 세로/가로 비율(Zhang·He의 화이트보드 방법). 사진 가운데를 광축으로 본다.
+    f(px)가 없으면 사각형에서 어림하고, 믿을 만하지 않으면 None."""
+    try:
+        h, w = shape[:2]
+        c = np.array([w / 2.0, h / 2.0])
+        tl, tr, br, bl = [np.r_[np.asarray(p, np.float64) - c, 1.0] for p in quad]
+        m1, m2, m3, m4 = tl, tr, bl, br
+        k2 = np.dot(np.cross(m1, m4), m3) / np.dot(np.cross(m2, m4), m3)
+        k3 = np.dot(np.cross(m1, m4), m2) / np.dot(np.cross(m3, m4), m2)
+        n2 = k2 * m2 - m1
+        n3 = k3 * m3 - m1
+        L = max(h, w)
+        if f is None or not (0.3 * L < f < 5 * L):
+            if abs(n2[2] * n3[2]) < 1e-9:
+                return None  # 거의 정면: 비율은 변 길이 평균으로 충분
+            f2 = -(n2[0] * n3[0] + n2[1] * n3[1]) / (n2[2] * n3[2])
+            if not (f2 > (0.4 * L) ** 2 and f2 < (3.0 * L) ** 2):
+                return None
+            f = math.sqrt(f2)
+        wv = (n2[0] ** 2 + n2[1] ** 2) / f ** 2 + n2[2] ** 2
+        hv = (n3[0] ** 2 + n3[1] ** 2) / f ** 2 + n3[2] ** 2
+        if wv <= 0 or hv <= 0:
+            return None
+        r = math.sqrt(hv / wv)
+        return r if 0.2 < r < 5 else None
+    except Exception:
+        return None
+
+
 def rectify(img, quad, max_side=2400):
     """네 꼭짓점을 직사각형으로 편다. A4 비율에 가까우면 A4로 맞춘다."""
     tl, tr, br, bl = quad
     wA = (np.linalg.norm(tr - tl) + np.linalg.norm(br - bl)) / 2
     hA = (np.linalg.norm(bl - tl) + np.linalg.norm(br - tr)) / 2
     ratio, page_mm = hA / wA, None
+    r3 = true_aspect(quad, img.shape, FOCAL_HINT)  # 비스듬히 찍으면 변 길이 평균은 비율이 틀린다 → 카메라 모형으로
+    if r3 is not None:
+        ratio = r3
     if abs(ratio / math.sqrt(2) - 1) < 0.08:
         ratio, page_mm = math.sqrt(2), (210.0, 297.0)
     elif abs(ratio * math.sqrt(2) - 1) < 0.08:
@@ -682,11 +760,19 @@ def _vp_fit(S, ref_ang, tol=20.0, iters=300, inl_deg=1.0, rng=None, min_dist=1.2
     return v, float(wts[angerr(v) < inl_deg].sum()), float(wts.sum())
 
 
-def content_vps(img):
+def content_vps(img, region=None):
     """글자 줄·긴 선으로 가로·세로 소실점을 구한다. 돌려주는 값: dict 또는 None(근거가 부족함).
-    좌표는 (x - cx) / s 로 정규화된 것(cx = 사진 가운데, s = 긴 변)."""
+    좌표는 (x - cx) / s 로 정규화된 것(cx = 사진 가운데, s = 긴 변).
+    region(네 꼭짓점)을 주면 그 안(조금 안쪽)의 조각만 쓴다 — 옆에 놓인 다른 종이·펜에 끌려가지 않게."""
     S, ink, k = _ink_segments(img)
     h, w = img.shape[:2]
+    if region is not None and len(S):
+        q = np.asarray(region, np.float32)
+        q = (q - q.mean(0)) * 0.97 + q.mean(0)
+        c = q.reshape(-1, 1, 2)
+        keep = [cv2.pointPolygonTest(c, (float(s_[0]), float(s_[1])), False) > 0 and
+                cv2.pointPolygonTest(c, (float(s_[2]), float(s_[3])), False) > 0 for s_ in S]
+        S = S[np.array(keep, bool)]
     if len(S) < 8:
         return None
     s = float(max(h, w))
@@ -752,6 +838,19 @@ def _H_full(vp):
 def _warp_pts(H, pts):
     p = np.c_[np.asarray(pts, np.float64), np.ones(len(pts))] @ H.T
     return p[:, :2] / p[:, 2:3], p[:, 2]
+
+
+def quad_on_border(quad, img_shape):
+    """용지 사각형의 어느 변이 사진 가장자리에 붙었나(용지가 화면을 넘침)."""
+    h, w = img_shape[:2]
+    m = 0.012 * max(h, w)
+    for i in range(4):
+        mid = (np.asarray(quad[i], np.float64) + np.asarray(quad[(i + 1) % 4], np.float64)) / 2
+        if i in (0, 2) and (mid[1] < m or mid[1] > h - m):
+            return True
+        if i in (1, 3) and (mid[0] < m or mid[0] > w - m):
+            return True
+    return False
 
 
 def quad_agrees(quad, vp, img_shape, tol_deg=2.5):
@@ -4194,53 +4293,259 @@ def prepare(src, max_side=2400, do_rectify=True):
 UPSCALE_SMALL = True  # 글자가 작게 찍힌 사진은 키워서 처리한다(메신저로 받아 줄어든 사진, 멀리서 찍은 두 쪽 등)
 
 
+def _read_frame(p):
+    """여러 장 찍기의 한 장: burst_K.yuv(앱이 손실 없이 쓴 NV21, 머리 16바이트) 또는 예전 burst_K.jpg. 못 읽으면 None."""
+    if p is None:
+        return None
+    if p.endswith(".yuv"):
+        raw = np.fromfile(p, np.uint8)
+        if len(raw) < 16 or raw[:4].tobytes() != b"NV21":
+            return None
+        w, h, rot = (int(v) for v in np.frombuffer(raw[4:16].tobytes(), "<i4"))
+        n = w * h * 3 // 2
+        if w <= 0 or h <= 0 or len(raw) < 16 + n:
+            return None
+        bgr = cv2.cvtColor(raw[16:16 + n].reshape(h * 3 // 2, w), cv2.COLOR_YUV2BGR_NV21)
+        r = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}.get(rot % 360)
+        return cv2.rotate(bgr, r) if r is not None else bgr
+    return cv2.imread(p)
+
+
+MERGE_CLEANUP = True  # 합친 뒤 큰 원본 장들(.yuv, 장당 18MB)을 지우고 merged.jpg 하나만 남긴다
+
+
+def _hp(g):
+    """위상 상관용: 낮은 주파수(조명·그늘)를 빼서 무늬만 남긴다(밋밋한 곳이 이동 0으로 끌어당기지 않게)."""
+    return g - cv2.GaussianBlur(g, (0, 0), 3)
+
+
+def _tile_shifts(R, G, tile, xs, ys, win, min_std=0.15, min_resp=0.3):
+    """칸마다 G가 R에 비해 얼마나 밀렸나(위상 상관, 부화소). 무늬가 없거나 믿기 어려운 칸은 nan."""
+    out = np.full((len(ys), len(xs), 2), np.nan, np.float32)
+    lim = tile / 4
+    for j, y in enumerate(ys):
+        for i, x in enumerate(xs):
+            A = R[y:y + tile, x:x + tile]
+            if A.std() < min_std:
+                continue
+            (sx, sy), rr = cv2.phaseCorrelate(A, G[y:y + tile, x:x + tile], win)
+            if rr >= min_resp and abs(sx) < lim and abs(sy) < lim:
+                out[j, i] = (sx, sy)
+    return out
+
+
+def _fill_field(f):
+    """빈 칸(nan)은 이웃의 가중 평균으로 메우고, 있는 칸도 이웃과 반씩 섞어 매끈하게."""
+    m = ~np.isnan(f[..., 0])
+    den = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.5)
+    out = np.zeros_like(f)
+    for c in range(2):
+        v = np.where(m, f[..., c], 0).astype(np.float32)
+        sm = np.where(den > 0.05, cv2.GaussianBlur(v, (0, 0), 1.5) / np.maximum(den, 1e-6), 0)
+        out[..., c] = np.where(m, 0.5 * v + 0.5 * sm, sm)
+    return out
+
+
+FIELD_STEP = 64          # 남은 이동 마당의 칸 크기(반 크기 그림에서, 원본 128px)
+FIELD_T = FIELD_STEP     # 칸 가운데 = FIELD_T/2 + i·FIELD_STEP
+
+
+def _field_maps(H, fld, w, h, scale=1.0):
+    """기준 좌표 (x,y) → (+이동 마당) → H → 이 장의 좌표를 2채널 지도(cv2.remap(src, 지도, None)용)로.
+    H는 이 크기의 좌표, 마당은 반 크기에서 구한 것이면 scale=2. (모두 OpenCV 안에서 — numpy로 하면 몇 배 느리다)"""
+    # 마당(칸 가운데 = FIELD_T/2 + i·FIELD_STEP)을 이 크기로 늘림: 칸 격자 → 픽셀 좌표의 아핀 변환
+    st = FIELD_STEP * scale
+    A = np.float32([[st, 0, (FIELD_T / 2) * scale], [0, st, (FIELD_T / 2) * scale]])
+    fl = cv2.warpAffine(np.ascontiguousarray(fld, dtype=np.float32), A, (w, h), flags=cv2.INTER_LINEAR,
+                        borderMode=cv2.BORDER_REPLICATE)
+    if scale != 1.0:
+        fl *= scale
+    gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    fl[..., 0] += gx
+    fl[..., 1] += gy
+    del gx, gy
+    return cv2.perspectiveTransform(fl, np.asarray(H, np.float64))
+
+
+def _align_frame(Rh, Gh):
+    """반 크기·고주파 그림 Rh(기준), Gh(맞출 장) → (H, 이동 마당) — 반 크기 좌표. 못 맞추면 None.
+    폰 카메라의 여러 장 합성처럼: 전체 이동 → 칸별 이동으로 호모그래피(종이 평면·손떨림 회전·원근) →
+    촘촘한 칸별 남은 이동(렌즈 왜곡·롤링 셔터·살짝 휜 종이)을 매끈한 마당으로. OpenCV 위상 상관은 부화소 이동을
+    조금 덜 재므로(약 85%) 맞춘 뒤 다시 재기를 되풀이한다."""
+    h, w = Rh.shape
+    k = 1000.0 / max(h, w)
+    a = cv2.resize(Rh, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    b = cv2.resize(Gh, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    (dx, dy), _ = cv2.phaseCorrelate(a, b, cv2.createHanningWindow(a.shape[::-1], cv2.CV_32F))
+    H = np.array([[1, 0, dx / k], [0, 1, dy / k], [0, 0, 1]], np.float64)
+    T = 192
+    win = cv2.createHanningWindow((T, T), cv2.CV_32F)
+    xs = np.linspace(0, w - T, 7).astype(int)
+    ys = np.linspace(0, h - T, 9).astype(int)
+    cx, cy = np.meshgrid(xs + T / 2, ys + T / 2)
+    n_in = 0
+    for it in range(2):
+        gw = cv2.warpPerspective(Gh, H, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REFLECT)
+        sh = _tile_shifts(Rh, gw, T, xs, ys, win)
+        ok = ~np.isnan(sh[..., 0])
+        if ok.sum() < 10:
+            return None
+        src = np.c_[cx[ok], cy[ok]]
+        dst = cv2.perspectiveTransform((src + sh[ok]).reshape(-1, 1, 2).astype(np.float64), H).reshape(-1, 2)
+        Hn, inl = cv2.findHomography(src, dst, cv2.RANSAC, 1.5)
+        if Hn is None:
+            return None
+        H, n_in = Hn, int(inl.sum())
+    if n_in < 8:
+        return None
+    # 남은 이동: 칸(FIELD_STEP)마다 루카스-카나데 최소제곱(기울기로 직접 푼다 — 위상 상관의 부화소 치우침이 없다)
+    S_ = FIELD_STEP
+    nbx, nby = w // S_, h // S_
+    fld = np.zeros((nby, nbx, 2), np.float32)
+    Rs = cv2.GaussianBlur(Rh, (0, 0), 1.0)
+    crop = (slice(0, nby * S_), slice(0, nbx * S_))
+
+    def bsum(a):  # 칸마다 평균
+        return cv2.resize(np.ascontiguousarray(a[crop]), (nbx, nby), interpolation=cv2.INTER_AREA)
+    for it in range(3):
+        mp = _field_maps(H, fld, w, h)
+        gw = cv2.GaussianBlur(cv2.remap(Gh, mp, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT), (0, 0), 1.0)
+        avg = 0.5 * (Rs + gw)
+        gx = cv2.Sobel(avg, cv2.CV_32F, 1, 0, ksize=3) / 8.0
+        gy = cv2.Sobel(avg, cv2.CV_32F, 0, 1, ksize=3) / 8.0
+        e = Rs - gw
+        a11, a12, a22 = bsum(gx * gx), bsum(gx * gy), bsum(gy * gy)
+        b1, b2 = bsum(gx * e), bsum(gy * e)
+        det = a11 * a22 - a12 * a12
+        tr = a11 + a22
+        lam_min = 0.5 * (tr - np.sqrt(np.maximum(tr * tr - 4 * det, 0)))
+        ok = lam_min > 0.02 * float(np.median(tr)) + 1e-6  # 무늬가 한 방향뿐이거나 없는 칸은 빼고 이웃으로 메운다
+        dx = np.where(ok, (a22 * b1 - a12 * b2) / np.where(ok, det, 1), np.nan)
+        dy = np.where(ok, (a11 * b2 - a12 * b1) / np.where(ok, det, 1), np.nan)
+        f = np.stack([dx, dy], -1).astype(np.float32)
+        f[np.hypot(f[..., 0], f[..., 1]) > 2] = np.nan  # 한 번에 크게 움직이라는 칸은 믿지 않는다(움직인 물건·반사)
+        fld = fld + _fill_field(f)
+    return H, fld
+
+
 def merge_burst(img, src):
-    """앱의 무음 찍기는 카메라 영상에서 여러 장(src.jpg + 같은 폴더의 burst_1.jpg …)을 이어서 떼어 낸다.
-    영상 한 장은 사진 찍기보다 잡음이 많으므로, 가장 선명한 장을 기준으로 나머지를 맞춰(ECC, 아핀) 겹치고 평균을 낸다.
-    흔들려 흐린 장(선명도가 기준의 70% 미만)이나 잘 맞지 않는 장(상관 0.9 미만)은 뺀다."""
+    """앱의 무음 찍기는 카메라 영상에서 여러 장(burst_0.yuv …, 예전 판은 src.jpg + burst_1.jpg …)을 이어서 떼어 낸다.
+    폰 카메라가 사진을 찍을 때 하는 여러 장 합성과 같은 일을 한다:
+      1) 가장 선명한 장을 기준으로 고르고, 흔들려 흐린 장(선명도 기준의 60% 미만)은 뺀다
+      2) 나머지를 기준에 맞춘다 — 칸별 위상 상관으로 호모그래피(종이 평면·원근), 그 위에 칸별 남은 이동(_align_frame)
+      3) 픽셀마다 기준과 얼마나 다른지로 무게를 줘 합친다(움직인 것·덜 맞은 곳이 겹쳐 보이는 '고스트'를 막는다)
+    잡음은 대략 √(장수)배 준다. 합친 그림은 merged.jpg로 남겨 다시 처리할 때 그대로 쓴다."""
     import glob
-    paths = sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(src)), "burst_*.jpg")))
-    if not paths:
-        return img
+    d = os.path.dirname(os.path.abspath(src))
+    merged_p = os.path.join(d, "merged.jpg")
+    if os.path.isfile(merged_p):
+        m = cv2.imread(merged_p)
+        if m is not None:
+            log("    여러 장 합친 그림(merged.jpg)을 씀")
+            return m
+
+    def idx(p):
+        try:
+            return int(os.path.basename(p).split("_")[1].split(".")[0])
+        except Exception:
+            return 0
+    yuv = sorted(glob.glob(os.path.join(d, "burst_*.yuv")), key=idx)
+    if yuv:
+        cand = yuv
+    else:
+        jp = sorted(glob.glob(os.path.join(d, "burst_*.jpg")), key=idx)
+        if not jp:
+            return img
+        cand = [None] + jp  # None = img(src.jpg)
     try:
+        t0 = time.time()
         h, w = img.shape[:2]
-        k = 1000.0 / max(h, w)
+        kh = 0.5 if max(h, w) > 2400 else 1.0  # 맞추기는 반 크기에서(빠르다; 0.05px 정밀도 → 원본 0.1px)
 
-        def small_gray(f):
-            return cv2.cvtColor(cv2.resize(f, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        def load(p):
+            f = img if p is None else _read_frame(p)
+            return f if f is not None and f.shape == img.shape else None
 
-        def sharp(f):
-            return float(cv2.Laplacian(small_gray(f), cv2.CV_32F).var())
+        def half_hp(f):
+            g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+            if kh < 1:
+                g = cv2.resize(g, None, fx=kh, fy=kh, interpolation=cv2.INTER_AREA)
+            return _hp(g.astype(np.float32))
 
-        cand = [None] + paths  # None = img
-        scores = []
+        scores = []  # 선명도: 4분의 1 크기 그림의 고주파 세기
         for p in cand:
-            f = img if p is None else cv2.imread(p)
-            scores.append(sharp(f) if f is not None and f.shape == img.shape else -1.0)
+            f = load(p)
+            if f is None:
+                scores.append(-1.0)
+                continue
+            g = cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+            scores.append(float(_hp(g.astype(np.float32)).var()))
         best = int(np.argmax(scores))
-        ref = img if cand[best] is None else cv2.imread(cand[best])
-        ref_g = small_gray(ref).astype(np.float32)
-        acc = ref.astype(np.float32)
+        if scores[best] <= 0:
+            return img
+        ref = load(cand[best])
+        # 종이 둘레만 합친다(사진의 3분의 1쯤 — 빠르고 메모리도 적게). 못 찾으면 전체
+        x0, y0, x1, y1 = 0, 0, w, h
+        try:
+            q = find_page_quad(ref, refine=False)
+        except Exception:
+            q = None
+        if q is not None:
+            mg = 0.04 * max(h, w)
+            x0, y0 = max(0, int(q[:, 0].min() - mg)), max(0, int(q[:, 1].min() - mg))
+            x1, y1 = min(w, int(q[:, 0].max() + mg)), min(h, int(q[:, 1].max() + mg))
+            if (x1 - x0) * (y1 - y0) < 0.05 * w * h:
+                x0, y0, x1, y1 = 0, 0, w, h
+        cw, ch = x1 - x0, y1 - y0
+        kh = 0.5 if max(cw, ch) > 1600 else 1.0
+        refc = ref[y0:y1, x0:x1]
+        Rh = half_hp(refc)
+        ref_full = cv2.GaussianBlur(cv2.cvtColor(refc, cv2.COLOR_BGR2GRAY), (0, 0), 1.2).astype(np.float32)
+        acc = refc.astype(np.float32)
+        wsum = np.ones((ch, cw), np.float32)
+        D = np.diag([1 / kh, 1 / kh, 1.0])
         n = 1
-        crit = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 60, 1e-5)
+        TAU = 12.0
         for i, p in enumerate(cand):
-            if i == best or scores[i] < 0.7 * scores[best]:
+            if i == best or scores[i] < 0.6 * scores[best]:
                 continue
-            f = img if p is None else cv2.imread(p)
-            warp = np.eye(2, 3, dtype=np.float32)
-            try:
-                cc, warp = cv2.findTransformECC(ref_g, small_gray(f).astype(np.float32), warp, cv2.MOTION_AFFINE, crit, None, 5)
-            except cv2.error:
+            f = load(p)
+            if f is None:
                 continue
-            if cc < 0.9:
+            fc = np.ascontiguousarray(f[y0:y1, x0:x1])
+            del f
+            r = _align_frame(Rh, half_hp(fc))
+            if r is None:
                 continue
-            warp[:, 2] /= k  # 작은 그림에서 구한 이동을 원래 크기로
-            acc += cv2.warpAffine(f, warp, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+            Hh, fld = r
+            Hf = D @ Hh @ np.linalg.inv(D)
+            mp = _field_maps(Hf, fld, cw, ch, scale=1 / kh)
+            wf = cv2.remap(fc, mp, None, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+            valid = cv2.inRange(mp, (0.0, 0.0), (cw - 1.0, ch - 1.0))
+            del mp
+            dg = cv2.GaussianBlur(cv2.cvtColor(wf, cv2.COLOR_BGR2GRAY), (0, 0), 1.2).astype(np.float32)
+            cv2.subtract(dg, ref_full, dst=dg)
+            cv2.multiply(dg, dg, dst=dg, scale=1.0 / (TAU * TAU))
+            wt = cv2.divide(1.0, dg + 1.0)               # 기준과 다를수록 무게가 작다(고스트 막기)
+            wt[valid == 0] = 0
+            cv2.accumulateProduct(wf.astype(np.float32), cv2.merge([wt, wt, wt]), acc)
+            wsum += wt
             n += 1
+            del wf, valid, dg, wt, fc
         if n < 2:
             return ref
-        log(f"    무음 찍기 {len(cand)}장 중 {n}장을 맞춰 겹침(잡음 줄이기)")
-        return np.clip(acc / n + 0.5, 0, 255).astype(np.uint8)
+        out = ref.copy()
+        out[y0:y1, x0:x1] = np.clip(acc / wsum[..., None] + 0.5, 0, 255).astype(np.uint8)
+        log(f"    여러 장 합성: {len(cand)}장 중 {n}장을 맞춰 합침(잡음 약 {math.sqrt(float(wsum.mean())):.1f}분의 1, {time.time() - t0:.1f}초)")
+        if yuv:
+            try:
+                cv2.imwrite(merged_p, out, [cv2.IMWRITE_JPEG_QUALITY, 95])
+                if MERGE_CLEANUP:
+                    for p in yuv:
+                        os.remove(p)
+            except Exception as e:
+                log(f"    (합친 그림 저장 실패: {e})")
+        return out
     except Exception as e:
         log(f"    (여러 장 겹치기 실패: {e})")
         return img
@@ -4307,11 +4612,12 @@ def cover_staples_holes(flat):
             m = (cc[y:y + h, x:x + w] == i).astype(np.uint8)
             kind = None
             d = max(w, h)
-            if near < 0.12 * S_ and 0.015 * S_ <= d <= 0.05 * S_ and 0.75 <= w / max(1, h) <= 1.33:
+            # 구멍 지름은 5.5~6.5mm(A4 짧은 변의 2.6~3.1%). 동그라미 숫자(①②, 1.2~1.8%)는 작고 속이 비어 걸리지 않게
+            if near < 0.12 * S_ and 0.022 * S_ <= d <= 0.05 * S_ and 0.75 <= w / max(1, h) <= 1.33:
                 cn, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
                 per = sum(cv2.arcLength(c, True) for c in cn)
                 circ = 4 * math.pi * a / max(1.0, per * per)
-                if circ >= 0.7 and a >= 0.6 * math.pi * (d / 2) ** 2:
+                if circ >= 0.7 and a >= 0.8 * math.pi * (d / 2) ** 2:
                     kind = "구멍"
             if kind is None and min(cx, W - cx) < 0.18 * W and min(cy, H - cy) < 0.18 * H and 0.02 * S_ <= d <= 0.09 * S_:
                 cn, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
@@ -4435,15 +4741,32 @@ def rectify_auto(img, max_side=2400):
     """용지 테두리로 펴되, 테두리가 사진 가장자리에 걸렸거나 글자·선의 방향과 어긋나면 내용(소실점)으로 편다.
     편 뒤 남은 작은 기울기는 straighten으로 마저 없앤다. 돌려주는 값: (그림 또는 None, page_mm, 폈나)."""
     quad = find_page_quad(img)
-    try:
-        vp = content_vps(img)
-    except Exception as e:  # 내용으로 펴기는 덤 — 실패해도 예전처럼
-        log(f"    (내용으로 펴기 실패: {e})")
-        vp = None
+    # 바탕은 '종이 테두리'다: 네 변이 모두 사진 안에서 보이면 테두리로 편다.
+    # 글자 방향은 테두리 안쪽 것만 보고, 크게(6도 넘게) 어긋날 때만(책상 모서리·상자를 종이로 잘못 잡음) 테두리를 버린다.
+    # (예전에는 사진 전체의 글자 방향과 견줘서, 옆에 비스듬히 놓인 다른 종이 때문에 제대로 찾은 종이를 버리곤 했다)
+    vp = None
+    inside_ok = False
+    if quad is not None and not quad_on_border(quad, img.shape):
+        try:
+            vin = content_vps(img, region=quad)
+        except Exception as e:
+            log(f"    (안쪽 글자 방향 실패: {e})")
+            vin = None
+        inside_ok = vin is None or quad_agrees(quad, vin, img.shape, tol_deg=6.0)
+        if not inside_ok:
+            log("    종이 테두리와 안쪽 글자 방향이 크게 어긋남 → 글자 방향으로")
+    if not inside_ok:
+        try:
+            vp = content_vps(img, region=quad if quad is not None else None)
+            if vp is None and quad is not None:
+                vp = content_vps(img)
+        except Exception as e:  # 내용으로 펴기는 덤 — 실패해도 예전처럼
+            log(f"    (내용으로 펴기 실패: {e})")
+            vp = None
     page, page_mm, how = None, None, ""
     global _LAST_3D
     _LAST_3D = False
-    if quad is not None and (vp is None or quad_agrees(quad, vp, img.shape)):
+    if quad is not None and (inside_ok or vp is None or quad_agrees(quad, vp, img.shape)):
         page, page_mm = rectify(img, quad, max_side)
         how = "테두리"
         if PAGE_3D:
@@ -4520,8 +4843,23 @@ def rectify_3d(img, quad, page0, max_side=2400):
     edges_ok = res["n_edge"] == 4 and res["cost"] <= 2.5
     if not (curved_ok or edges_ok):
         return None
+    # 말이 안 되는 휨은 버린다: 책상 위 낱장이 활꼴 높이 8%(A4에서 2.4cm)를 넘게 휘는 일은 드물고,
+    # 근거(글자 줄)가 적을 때 모델이 엉뚱하게 크게 휘는 쪽으로 빠지곤 했다(쪽이 23% 휜 것으로 보고 길게 늘림)
+    if res["curved"] > 0.08 or (res["curved"] > 0.03 and len(htr) + len(vtr) < 30):
+        log(f"    (입체 모델 버림: 휜 정도 {100 * res['curved']:.1f}%는 믿기 어려움)")
+        return None
     out, (Wu, Hu) = page3d.unwarp(img, res, max_side)
     ratio, page_mm = Hu / Wu, None
+    # 펴진 비율이 네 꼭짓점으로 잰 비율과 크게 다르면(휨으로 늘어나는 길이는 몇 %도 안 된다) 모델이 틀린 것
+    r_plane = true_aspect(quad, img.shape, FOCAL_HINT)
+    tol = 0.07
+    if r_plane is None:
+        tl_, tr_, br_, bl_ = [np.asarray(p, np.float64) for p in quad]
+        r_plane = (np.linalg.norm(bl_ - tl_) + np.linalg.norm(br_ - tr_)) / (np.linalg.norm(tr_ - tl_) + np.linalg.norm(br_ - bl_))
+        tol = 0.15
+    if abs(ratio / r_plane - 1) > tol:
+        log(f"    (입체 모델 버림: 펴진 비율 {ratio:.3f}가 꼭짓점으로 잰 비율 {r_plane:.3f}와 너무 다름)")
+        return None
     if abs(ratio / math.sqrt(2) - 1) < 0.03:
         page_mm = (210.0, 297.0)
     elif abs(ratio * math.sqrt(2) - 1) < 0.03:

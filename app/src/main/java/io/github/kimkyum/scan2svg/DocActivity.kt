@@ -992,11 +992,12 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
                     if (f.exists() && f.length() > 0) {
                         val p = Store.addPage(doc, f)
                         // 무음 찍기의 이어 찍은 장들(대표_b1.jpg …) → 쪽 폴더의 burst_1.jpg …(엔진이 겹쳐 잡음을 줄인다)
-                        for (k in 1..9) {
-                            val b = File(f.parentFile, f.nameWithoutExtension + "_b$k.jpg")
+                        // (손실 없는 원본 대표_bK.yuv → burst_K.yuv. 엔진이 합친 뒤 merged.jpg 하나만 남기고 지운다)
+                        for (k in 0..31) for (ext in arrayOf("yuv", "jpg")) {
+                            val b = File(f.parentFile, f.nameWithoutExtension + "_b$k.$ext")
                             if (!b.exists()) continue
-                            b.copyTo(File(p.dir(doc), "burst_$k.jpg"), overwrite = true)
-                            b.delete()
+                            val dst = File(p.dir(doc), "burst_$k.$ext")
+                            if (!b.renameTo(dst)) { b.copyTo(dst, overwrite = true); b.delete() }
                         }
                         Engine.enqueue(this, doc, p)
                         f.delete()
