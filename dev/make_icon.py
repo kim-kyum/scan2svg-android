@@ -168,14 +168,16 @@ add(circle_pts(at(END1 + HW + 0.35, 0), 0.45, 12), BRASS, INK, 0.3)             
 clip = [at(24.0, HW), at(36.6, HW), at(37.4, HW + 0.55), at(25.2, HW + 0.65), at(24.0, HW + 0.65)]
 add(clip, BRASS, INK, 0.3)
 add(circle_pts(at(24.5, HW + 0.4), 0.55, 12), BRASS, INK, 0.3)
-# ---- 전체를 아이콘 안전 영역(지름 66)에 맞춤 ----
-main = np.vstack([s["pts"] for s in shapes])
-c0 = (main.min(0) + main.max(0)) / 2
-R = np.max(np.linalg.norm(main - c0, axis=1))
-k = 34.0 / R
+# ---- 전체를 아이콘 안전 영역 안쪽에 넉넉히 맞춤 ----
+# 안드로이드가 늘 보여 주는 건 가운데 지름 66(반지름 33)뿐이고, 갤럭시 홈 화면은 그보다 더 잘라 낼 때가 있다
+# (1013에서 종이 귀퉁이가 삐져나감) → 그림 전체를 감싸는 가장 작은 원을 반지름 R_FIT으로, 가운데에.
+R_FIT = 28.5
+main = np.vstack([s["pts"] for s in shapes]).astype(np.float32)
+(cx, cy), R = cv2.minEnclosingCircle(main)
+k = R_FIT / R
 for s in shapes:
-    s["pts"] = (s["pts"] - c0) * k + np.array([54.0, 52.5])
-    s["sw"] *= k
+    s["pts"] = (s["pts"] - np.array([cx, cy])) * k + np.array([54.0, 54.0])
+    s["sw"] *= 0.94          # 선 굵기는 그림 크기와 상관없이 1013과 같게(작게 줄여도 선이 흐려지지 않게)
 shapes.insert(0, dict(fill=None, stroke=RING, sw=0.6, pts=np.array(circle_pts((54, 54), 35.4, 96)), closed=True, mono=False))
 print(f"scale {k:.3f}")
 
