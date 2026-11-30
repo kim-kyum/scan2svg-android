@@ -187,6 +187,10 @@ class ScanCameraActivity : ComponentActivity() {
     private val pending = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var burstFirst: ByteArray? = null
     @Volatile private var burstFail = false
+    // 화면에 보여 준 종이 사각형(센서 방향 0..1). 찍을 때 함께 저장해 엔진이 이 사각형대로 자르는 것을 바탕으로 삼는다
+    @Volatile private var shownQ: FloatArray? = null
+    @Volatile private var shownAt = 0L
+    @Volatile private var burstQuad: FloatArray? = null
 
     private fun analyze(img: ImageProxy) {
         try {
@@ -213,8 +217,12 @@ class ScanCameraActivity : ComponentActivity() {
                     val first = burstFirst
                     burstFirst = null
                     // 마지막에: 첫 장을 JPEG로(문서함 미리보기·원본용, 회전·초점거리는 EXIF로)
+                    val bq = burstQuad
                     writer.execute {
                         val ok = first != null && try { YuvJpeg.saveJpeg(first, w, h, bf, rot, f35); true } catch (_: Throwable) { false }
+                        if (ok && bq != null) try {  // 대표_quad.txt: "회전 x0 y0 … x3 y3"(센서 방향 0..1)
+                            File(bf.parentFile, bf.nameWithoutExtension + "_quad.txt").writeText("$rot " + bq.joinToString(" "))
+                        } catch (_: Throwable) {}
                         runOnUiThread {
                             if (ok) onSaved(bf) else { busy = false; Ui.toast(this, "찍지 못했습니다") }
                         }
@@ -249,6 +257,7 @@ class ScanCameraActivity : ComponentActivity() {
             val q = if (usePy) pq else kq
             val edgeHit = if (usePy) pq!!.any { it < 0.008f || it > 0.992f } else kEdge
             precise = usePy
+            if (q != null) { shownQ = q.copyOf(); shownAt = now }
             val vw = overlay.width.toFloat(); val vh = overlay.height.toFloat()
             val iw0 = img.width.toFloat(); val ih0 = img.height.toFloat()
             val (iw, ih) = if (rot % 180 == 0) iw0 to ih0 else ih0 to iw0
@@ -321,6 +330,7 @@ class ScanCameraActivity : ComponentActivity() {
                 overlay.flash()
                 burstIndex = 0
                 burstFail = false
+                burstQuad = if (System.currentTimeMillis() - shownAt < 2500) shownQ?.copyOf() else null
                 burstFirst = null
                 burstFile = f
             }

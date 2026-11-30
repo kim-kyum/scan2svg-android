@@ -999,6 +999,10 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
                             val dst = File(p.dir(doc), "burst_$k.$ext")
                             if (!b.renameTo(dst)) { b.copyTo(dst, overwrite = true); b.delete() }
                         }
+                        // 카메라 화면에 보였던 종이 사각형 → quad.txt(엔진이 이 사각형대로 자르는 것을 바탕으로 삼는다)
+                        File(f.parentFile, f.nameWithoutExtension + "_quad.txt").let { qf ->
+                            if (qf.exists()) { qf.copyTo(File(p.dir(doc), "quad.txt"), overwrite = true); qf.delete() }
+                        }
                         Engine.enqueue(this, doc, p)
                         f.delete()
                     }

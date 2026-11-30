@@ -4272,8 +4272,9 @@ def prepare(src, max_side=2400, do_rectify=True):
     if img is None:
         raise SystemExit(f"이미지를 열 수 없습니다: {src}")
     img = merge_burst(img, src)
-    global FOCAL_HINT
+    global FOCAL_HINT, QUAD_HINT
     FOCAL_HINT = _focal_px(src, img.shape)
+    QUAD_HINT = _load_quad_hint(src, img.shape) if do_rectify else None
     page, page_mm, found = rectify_auto(img, max_side) if do_rectify else (None, None, False)
     if page is None:
         k = min(1.0, max_side / max(img.shape[:2]))
@@ -4483,13 +4484,18 @@ def merge_burst(img, src):
         best = int(np.argmax(scores))
         if scores[best] <= 0:
             return img
+        # 카메라가 보여 준 사각형(quad.txt)은 첫 장 기준이다 → 첫 장이 많이 흐리지 않으면 첫 장을 기준으로(좌표가 그대로 맞게)
+        if yuv and os.path.isfile(os.path.join(d, "quad.txt")) and scores[0] >= 0.7 * scores[best]:
+            best = 0
         ref = load(cand[best])
         # 종이 둘레만 합친다(사진의 3분의 1쯤 — 빠르고 메모리도 적게). 못 찾으면 전체
         x0, y0, x1, y1 = 0, 0, w, h
-        try:
-            q = find_page_quad(ref, refine=False)
-        except Exception:
-            q = None
+        q = _load_quad_hint(src, img.shape) if best == 0 else None  # 카메라가 보여 준 사각형이 있으면 그것으로
+        if q is None:
+            try:
+                q = find_page_quad(ref, refine=False)
+            except Exception:
+                q = None
         if q is not None:
             mg = 0.04 * max(h, w)
             x0, y0 = max(0, int(q[:, 0].min() - mg)), max(0, int(q[:, 1].min() - mg))
@@ -4737,24 +4743,81 @@ def trim_to_paper(page):
         return page
 
 
+QUAD_HINT = None  # 카메라 화면에 보였던 종이 사각형(이 그림의 px, TL·TR·BR·BL). prepare가 quad.txt에서 읽는다
+
+
+def _load_quad_hint(src, shape):
+    """quad.txt("회전 x0 y0 … x3 y3", 센서 방향 0..1) → 이 그림(회전 적용된) 좌표의 사각형. 없거나 이상하면 None."""
+    p = os.path.join(os.path.dirname(os.path.abspath(src)), "quad.txt")
+    if not os.path.isfile(p):
+        return None
+    try:
+        v = [float(t) for t in open(p, encoding="utf-8").read().split()]
+        if len(v) != 9:
+            return None
+        rot = int(round(v[0])) % 360
+        h, w = shape[:2]
+        sw_, sh_ = (w, h) if rot in (0, 180) else (h, w)  # 센서 방향 그림의 크기
+        pts = []
+        for i in range(4):
+            x, y = v[1 + 2 * i] * sw_, v[2 + 2 * i] * sh_
+            x, y = {90: (sh_ - y, x), 180: (sw_ - x, sh_ - y), 270: (y, sw_ - x)}.get(rot, (x, y))
+            pts.append((x, y))
+        q = np.array(pts, np.float64)
+        # 순서: 가운데 둘레 각도로 돌린 뒤 x+y가 가장 작은 점(왼쪽 위)부터 시계 방향
+        c = q.mean(0)
+        q = q[np.argsort(np.arctan2(q[:, 1] - c[1], q[:, 0] - c[0]))]
+        q = np.roll(q, -int(np.argmin(q.sum(1))), axis=0)
+        if cv2.contourArea(q.astype(np.float32)) < 0.03 * w * h:
+            return None
+        return q.astype(np.float32)
+    except Exception:
+        return None
+
+
+def _quad_from_hint(img, hint):
+    """카메라가 보여 준 사각형을 바탕으로: 엔진이 찾은 사각형이 거의 같으면(모서리 4% 안) 그것, 아니면 각 변을 바로 옆
+    (1.2% 안)의 종이 경계에 맞춘 것(2% 넘게 움직이면 안 믿음), 그것도 아니면 보여 준 그대로."""
+    h, w = img.shape[:2]
+    diag = math.hypot(h, w)
+    q0 = np.asarray(hint, np.float32)
+
+    def dist(a, b):
+        return float(np.max(np.linalg.norm(np.asarray(a, np.float64) - np.asarray(b, np.float64), axis=1)))
+    try:
+        qe = find_page_quad(img)
+    except Exception:
+        qe = None
+    if qe is not None and dist(qe, q0) < 0.04 * diag:
+        log("    종이 사각형: 카메라 화면의 사각형(엔진이 다시 찾은 것과 같음)")
+        return qe
+    try:
+        qr = _refine_quad(img, q0)
+        if np.all(np.isfinite(qr)) and dist(qr, q0) < 0.02 * diag:
+            log("    종이 사각형: 카메라 화면의 사각형(경계에 맞춰 다듬음)")
+            return qr
+    except Exception:
+        pass
+    log("    종이 사각형: 카메라 화면의 사각형 그대로")
+    return q0
+
+
 def rectify_auto(img, max_side=2400):
     """용지 테두리로 펴되, 테두리가 사진 가장자리에 걸렸거나 글자·선의 방향과 어긋나면 내용(소실점)으로 편다.
     편 뒤 남은 작은 기울기는 straighten으로 마저 없앤다. 돌려주는 값: (그림 또는 None, page_mm, 폈나)."""
-    quad = find_page_quad(img)
-    # 바탕은 '종이 테두리'다: 네 변이 모두 사진 안에서 보이면 테두리로 편다.
-    # 글자 방향은 테두리 안쪽 것만 보고, 크게(6도 넘게) 어긋날 때만(책상 모서리·상자를 종이로 잘못 잡음) 테두리를 버린다.
-    # (예전에는 사진 전체의 글자 방향과 견줘서, 옆에 비스듬히 놓인 다른 종이 때문에 제대로 찾은 종이를 버리곤 했다)
+    # 바탕은 '찾은 사각형대로 자르기'다:
+    #  - 앱 카메라로 찍었으면 화면에 보여 준 사각형(quad.txt)을 그대로 쓴다(엔진이 찾은 것이 거의 같거나, 바로 옆에
+    #    또렷한 종이 경계가 있을 때만 그쪽으로 조금 옮긴다)
+    #  - 아니면 엔진이 찾은 사각형. 네 변이 사진 안에 있으면 무조건 그것으로 자른다
+    #  글자 방향으로 펴기는 사각형이 없거나 종이가 사진 밖으로 넘칠 때만 쓴다
+    #  (예전엔 찾은 사각형을 글자 방향과 견줘 버리곤 해서, 옆 종이에 끌려 책상째 펴는 일이 있었다)
+    quad, hinted = None, False
+    if QUAD_HINT is not None:
+        quad, hinted = _quad_from_hint(img, QUAD_HINT), True
+    if quad is None:
+        quad = find_page_quad(img)
     vp = None
-    inside_ok = False
-    if quad is not None and not quad_on_border(quad, img.shape):
-        try:
-            vin = content_vps(img, region=quad)
-        except Exception as e:
-            log(f"    (안쪽 글자 방향 실패: {e})")
-            vin = None
-        inside_ok = vin is None or quad_agrees(quad, vin, img.shape, tol_deg=6.0)
-        if not inside_ok:
-            log("    종이 테두리와 안쪽 글자 방향이 크게 어긋남 → 글자 방향으로")
+    inside_ok = quad is not None and (hinted or not quad_on_border(quad, img.shape))
     if not inside_ok:
         try:
             vp = content_vps(img, region=quad if quad is not None else None)
