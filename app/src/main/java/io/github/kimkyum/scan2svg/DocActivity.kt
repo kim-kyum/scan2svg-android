@@ -72,6 +72,9 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
             START_CAMERA -> takePhoto()
             START_IMPORT -> importPhotos()
             START_SAMPLE -> addSample()
+            START_PDF -> importPdf()
+            START_NOTE -> { Store.addNotePage(doc, "lined"); refreshStrip(); showPage(0)
+                Ui.toast(this, "줄 노트 쪽을 만들었습니다 — 쪽 추가에서 무지·모눈·점 쪽도 넣을 수 있어요") }
         }
     }
 
@@ -183,6 +186,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         for ((res, label, act) in listOf<Triple<Int, String, (View) -> Unit>>(
             Triple(R.drawable.ic_delete, "지우기") { _ -> pageView.deleteSelection() },
             Triple(R.drawable.ic_content_copy, "복제") { _ -> pageView.duplicateSelection() },
+            Triple(R.drawable.ic_share, "복사(다른 쪽에 붙이기)") { _ -> Ui.toast(this, "필기 ${pageView.copySelection()}획을 복사했습니다 — 다른 쪽에서 '더 보기 → 붙여넣기'") },
             Triple(R.drawable.ic_text_increase, "크게") { _ -> pageView.scaleSelection(1.2f) },
             Triple(R.drawable.ic_text_decrease, "작게") { _ -> pageView.scaleSelection(1 / 1.2f) },
             Triple(R.drawable.ic_palette, "색") { v -> pickColorFor(v) },
@@ -222,6 +226,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         strip = Ui.row(ctx)
         counter = Ui.text(ctx, "", 14f).apply { setPadding(Ui.dpi(ctx, 8), 0, Ui.dpi(ctx, 8), 0); gravity = Gravity.CENTER }
         statusFrame = frame
+        buildProgPanel()
         dock = getPreferences(MODE_PRIVATE).getInt("dock", DOCK_BOTTOM)
         statusSide = getPreferences(MODE_PRIVATE).getInt("statusSide", 0)
         applyDock()
@@ -310,7 +315,85 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
             bottomSlot.addView(panel, FrameLayout.LayoutParams(-1, -2))
         }
         panel.setOnTouchListener { _, e -> swipe.onTouchEvent(e); true }
+        // 변환 진행판: 쪽 띠가 아래에 있으면 띠 왼쪽에, 옆에 있으면 맨 아래 줄에 크게
+        (progPanel.parent as? ViewGroup)?.removeView(progPanel)
+        if (side) {
+            progPanel.orientation = LinearLayout.HORIZONTAL
+            bottomSlot.addView(progPanel, FrameLayout.LayoutParams(-1, -2))
+        } else {
+            progPanel.orientation = LinearLayout.VERTICAL
+            panel.addView(progPanel, 0, LinearLayout.LayoutParams(Ui.dpi(ctx, 250), -2).apply { marginEnd = Ui.dpi(ctx, 8) })
+        }
         placeStatus()
+    }
+
+    // ───────────── 변환 진행판 ─────────────
+
+    private lateinit var progPanel: LinearLayout
+    private lateinit var progTitle: TextView
+    private lateinit var progPct: TextView
+    private lateinit var progBar: android.widget.ProgressBar
+    private lateinit var progDetail: TextView
+    private lateinit var progRaw: TextView
+
+    private fun buildProgPanel() {
+        val ctx = this
+        progPanel = LinearLayout(ctx).apply {
+            background = Ui.round(Ui.SURFACE2, Ui.dp(ctx, 12f))
+            setPadding(Ui.dpi(ctx, 12), Ui.dpi(ctx, 8), Ui.dpi(ctx, 12), Ui.dpi(ctx, 8))
+            visibility = View.GONE
+            setOnClickListener { showLog() }
+        }
+        val head = Ui.row(ctx)
+        progTitle = Ui.text(ctx, "", 20f, bold = true)
+        progPct = Ui.text(ctx, "", 20f, Ui.ACCENT, bold = true)
+        head.addView(progTitle, Ui.lp(0, -2, 1f))
+        head.addView(progPct)
+        progBar = android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000; progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+        }
+        val left = Ui.col(ctx).apply {
+            addView(head)
+            addView(progBar, LinearLayout.LayoutParams(-1, Ui.dpi(ctx, 10)).apply { topMargin = Ui.dpi(ctx, 4); bottomMargin = Ui.dpi(ctx, 4) })
+        }
+        progDetail = Ui.text(ctx, "", 13f, Ui.ON)
+        progRaw = Ui.text(ctx, "", 11f, Ui.DIM).apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val right = Ui.col(ctx).apply { addView(progDetail); addView(progRaw) }
+        progPanel.addView(left, LinearLayout.LayoutParams(Ui.dpi(ctx, 220), -2))
+        progPanel.addView(right, LinearLayout.LayoutParams(-1, -2).apply { marginStart = Ui.dpi(ctx, 10) })
+    }
+
+    /** 변환 단계 이름(엔진이 주는 이름) → 짧은 이름과 쉬운 설명 */
+    private fun stepInfo(label: String): Pair<String, String> = when {
+        label.startsWith("준비") -> "준비" to "사진을 여는 중이에요"
+        label.startsWith("용지") -> "종이 펴기" to "종이를 찾아 반듯하게 펴고 그늘을 지워요"
+        label.startsWith("수식") -> "수식 찾기" to "수식이 있는 곳을 찾아 읽어요"
+        label.startsWith("색") -> "색 나누기" to "글자·선·바탕 색을 나눠요"
+        label.startsWith("글자 읽기") -> "글자 읽기" to "줄마다 글자를 읽어요"
+        label.startsWith("글꼴") -> "글꼴 찾기" to "원본과 가장 닮은 글꼴을 골라요"
+        label.startsWith("다시 읽기") -> "다시 읽기" to "헷갈리는 줄을 한 번 더 읽어요"
+        label.startsWith("문맥") -> "낱말 확인" to "읽은 낱말이 말이 되는지 살펴요"
+        label.startsWith("도형") -> "도형 그리기" to "상자·선·그림을 다시 그려요"
+        else -> label.ifEmpty { "변환" } to "변환하고 있어요"
+    }
+
+    private fun updateProgPanel() {
+        if (!::progPanel.isInitialized) return
+        val cur = current()
+        // 보고 있는 쪽이 변환 중이면 그 쪽, 아니면 이 묶음에서 변환 중인 다른 쪽
+        val runP = cur?.takeIf { Engine.progress(doc.id, it.id) != null }
+            ?: doc.pages.firstOrNull { Engine.progress(doc.id, it.id) != null }
+        val waiting = doc.pages.count { it.status == Page.STATUS_QUEUED }
+        if (runP == null) { progPanel.visibility = View.GONE; return }
+        val (frac, label) = Engine.progress(doc.id, runP.id)!!
+        val (name, explain) = stepInfo(label)
+        val k = doc.pages.indexOf(runP) + 1
+        progPanel.visibility = View.VISIBLE
+        progTitle.text = name
+        progPct.text = "${(frac * 100).toInt()}%"
+        progBar.progress = (frac * 1000).toInt()
+        progDetail.text = explain + "\n${k}쪽" + (if (runP !== cur) " (다른 쪽)" else "") + (if (waiting > 0) " · 기다리는 쪽 ${waiting}개" else "")
+        progRaw.text = runP.message
     }
 
     private fun placeStatus() {
@@ -349,7 +432,8 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
             p.bg == Page.BG_SCAN -> PageView.Mode.SCAN
             else -> PageView.Mode.VECTOR
         }
-        pageView.setPage(p.pdf(doc), p.scan(doc), p.src(doc), p.widthPx, p.heightPx, mode, Ink.load(p.ink(doc)))
+        pageView.setPage(p.pdf(doc), p.scan(doc), p.src(doc), p.widthPx, p.heightPx, mode, Ink.load(p.ink(doc)),
+            p.sourcePdf(doc), p.pdfIndex, if (p.kind == Page.KIND_NOTE) p.paper.ifEmpty { "plain" } else "")
         editor.setPage(doc, p)
         shownPage = p.id
         shownStatus = p.stage
@@ -359,8 +443,10 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
     private fun setViewMode(m: PageView.Mode) {
         val p = current() ?: return
         if (m == PageView.Mode.VECTOR && !p.done) {
-            Ui.toast(this, "재구성은 아직 변환 중입니다 — 스캔 보기에서 먼저 필기할 수 있습니다"); return
+            Ui.toast(this, if (p.isSheet) "이 쪽은 변환하지 않은 쪽입니다 — PDF 쪽은 '더 보기 → 재구성하기'로 변환할 수 있습니다"
+                else "재구성은 아직 변환 중입니다 — 스캔 보기에서 먼저 필기할 수 있습니다"); return
         }
+        if (m == PageView.Mode.PHOTO && p.kind == Page.KIND_NOTE) return
         if (m == PageView.Mode.SCAN && !p.scannable) {
             Ui.toast(this, "스캔을 준비하는 중입니다"); return
         }
@@ -389,7 +475,8 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         val text = when {
             busyMsg != null -> busyMsg!!
             p == null -> "쪽이 없습니다. 위의 쪽 추가(사진 아이콘)로 사진을 넣으세요."
-            prog != null -> "변환 중 ${(prog.first * 100).toInt()}% · ${prog.second}"
+            prog != null && !p.scannable -> ""   // 진행은 아래 진행판에 크게 보인다
+            prog != null -> "스캔 보기에서 먼저 필기할 수 있어요"
             p.status == Page.STATUS_DONE && pageView.tool == PageView.TOOL_SELECT ->
                 "글자나 도형을 톡 눌러 고르세요 · 펜으로 끌면 여러 글자 · 고른 것을 끌어 옮기기"
             p.status == Page.STATUS_DONE && pageView.mode == PageView.Mode.PHOTO -> "찍은 사진 그대로 — 확대해서 흔들림·초점을 확인하세요"
@@ -399,10 +486,8 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         }
         status.text = text
         statusBox.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-        if (prog != null && busyMsg == null) {
-            progress.visibility = View.VISIBLE
-            progress.progress = (prog.first * 1000).toInt()
-        } else progress.visibility = View.GONE
+        progress.visibility = View.GONE
+        updateProgPanel()
     }
 
     override fun onPageChanged(docId: String, pageId: String) {
@@ -449,7 +534,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
     }
 
     private fun label(k: Int, p: Page) = "${k + 1}" + when (p.status) {
-        Page.STATUS_DONE -> ""
+        Page.STATUS_DONE, Page.STATUS_SHEET -> ""
         Page.STATUS_FAILED -> " ✕"
         Page.STATUS_RUNNING -> Engine.progress(doc.id, p.id)?.let { " ${(it.first * 100).toInt()}%" } ?: " …"
         else -> " ⏳"
@@ -510,11 +595,13 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
     // ───────────── 필기 도구 ─────────────
 
     private val colors = listOf(
-        "검정" to Color.BLACK, "파랑" to 0xFF1A4FD6.toInt(), "빨강" to 0xFFD62828.toInt(), "초록" to 0xFF2B8A3E.toInt(),
-        "보라" to 0xFF7048E8.toInt(), "주황" to 0xFFE8590C.toInt(), "회색" to 0xFF868E96.toInt(),
+        "검정" to Color.BLACK, "남색" to 0xFF1B2A6B.toInt(), "파랑" to 0xFF1A4FD6.toInt(), "하늘" to 0xFF1C9CD8.toInt(),
+        "빨강" to 0xFFD62828.toInt(), "분홍" to 0xFFE64980.toInt(), "주황" to 0xFFE8590C.toInt(), "갈색" to 0xFF8B5A2B.toInt(),
+        "초록" to 0xFF2B8A3E.toInt(), "청록" to 0xFF0C8599.toInt(), "보라" to 0xFF7048E8.toInt(), "회색" to 0xFF868E96.toInt(),
     )
     private val hlColors = listOf(
         "노랑" to 0xFFFFD400.toInt(), "연두" to 0xFF8CE99A.toInt(), "하늘" to 0xFF74C0FC.toInt(), "분홍" to 0xFFFFA8D8.toInt(),
+        "주황" to 0xFFFFC078.toInt(), "보라" to 0xFFD0BFFF.toInt(),
     )
 
     private fun setTool(t: Int) {
@@ -541,26 +628,62 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
 
     /** 펜(또는 형광펜)의 색과 굵기를 그림으로 고르는 작은 창 */
     private fun pickPen(anchor: View) {
+        if (pageView.tool == PageView.TOOL_ERASER) { pickEraser(anchor); return }
         val hl = pageView.tool == PageView.TOOL_HL
         val list = if (hl) hlColors else colors
         val cur = if (hl) pageView.hlColor else pageView.penColor
-        val box = Ui.col(this)
+        val box = Ui.col(this).apply { setPadding(Ui.dpi(context, 6), Ui.dpi(context, 4), Ui.dpi(context, 6), Ui.dpi(context, 4)) }
         var pw: android.widget.PopupWindow? = null
-        val row1 = Ui.row(this)
-        for ((_, c) in list) row1.addView(Ui.swatch(this, c, c == cur) {
-            if (hl) pageView.hlColor = c else pageView.penColor = c
-            updateColorButton(); pw?.dismiss()
-        })
-        box.addView(row1)
+        // 색: 여섯 개씩 두 줄
+        for (chunk in list.chunked(6)) {
+            val row = Ui.row(this)
+            for ((_, c) in chunk) row.addView(Ui.swatch(this, c, c == cur) {
+                if (hl) pageView.hlColor = c else pageView.penColor = c
+                updateColorButton(); pw?.dismiss()
+            })
+            box.addView(row)
+        }
         val row2 = Ui.row(this).apply { setPadding(0, Ui.dpi(context, 6), 0, 0) }
-        val ws = if (hl) listOf(18f, 28f, 44f) else listOf(2f, 3f, 4.5f, 7f, 11f)
+        val ws = if (hl) listOf(14f, 20f, 28f, 38f, 52f) else listOf(1.5f, 2.2f, 3f, 4.5f, 7f, 11f)
         val curW = if (hl) pageView.hlWidth else pageView.penWidth
         for (w in ws) row2.addView(Ui.widthDot(this, if (hl) w / 4f else w, cur or 0xFF000000.toInt(), w == curW) {
             if (hl) pageView.hlWidth = w else pageView.penWidth = w
             pw?.dismiss()
         })
         box.addView(row2)
+        // 굵기를 마음대로: 끌어서 정한다
+        val lab = Ui.text(this, "", 12f, Ui.DIM)
+        val maxW = if (hl) 80f else 20f
+        val minW = if (hl) 8f else 0.8f
+        fun show(w: Float) { lab.text = "굵기 ${"%.1f".format(w)}" }
+        show(curW)
+        val bar = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = (((curW - minW) / (maxW - minW)) * 100).toInt().coerceIn(0, 100)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: android.widget.SeekBar?, v: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val w = minW + (maxW - minW) * v / 100f
+                    if (hl) pageView.hlWidth = w else pageView.penWidth = w
+                    show(w)
+                }
+                override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(s: android.widget.SeekBar?) {}
+            })
+        }
+        box.addView(lab)
+        box.addView(bar, LinearLayout.LayoutParams(Ui.dpi(this, 260), -2))
         pw = Ui.popup(anchor, box)
+    }
+
+    /** 지우개: 닿은 획 통째로 / 닿은 부분만 */
+    private fun pickEraser(anchor: View) {
+        val row = Ui.row(this).apply { setPadding(Ui.dpi(context, 8), Ui.dpi(context, 6), Ui.dpi(context, 8), Ui.dpi(context, 6)) }
+        var pw: android.widget.PopupWindow? = null
+        row.addView(Ui.chip(this, "획 통째로", !pageView.partialErase) { pageView.partialErase = false; pw?.dismiss() },
+            Ui.lp().apply { marginEnd = Ui.dpi(this@DocActivity, 6) })
+        row.addView(Ui.chip(this, "닿은 부분만", pageView.partialErase) { pageView.partialErase = true; pw?.dismiss() })
+        pw = Ui.popup(anchor, row)
     }
 
     /** 올가미로 고른 필기의 색 */
@@ -591,7 +714,8 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         getPreferences(MODE_PRIVATE).edit()
             .putInt("penColor", pageView.penColor).putFloat("penWidth", pageView.penWidth)
             .putInt("hlColor", pageView.hlColor).putFloat("hlWidth", pageView.hlWidth)
-            .putBoolean("finger", pageView.fingerDraws).putInt("tool", pageView.tool).apply()
+            .putBoolean("finger", pageView.fingerDraws).putInt("tool", pageView.tool)
+            .putBoolean("partialErase", pageView.partialErase).apply()
     }
 
     private fun restoreTools() {
@@ -601,6 +725,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         pageView.hlColor = pr.getInt("hlColor", 0xFFFFD400.toInt())
         pageView.hlWidth = pr.getFloat("hlWidth", 28f)
         pageView.fingerDraws = pr.getBoolean("finger", false)
+        pageView.partialErase = pr.getBoolean("partialErase", false)
         setTool(pr.getInt("tool", PageView.TOOL_PEN).let { if (it == PageView.TOOL_SELECT) PageView.TOOL_PEN else it })
     }
 
@@ -636,12 +761,80 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
 
     private fun addPagesMenu() {
         Ui.sheet(this, "쪽 추가", listOf(
-            Triple(R.drawable.ic_photo_camera, "사진 찍기") { takePhoto() },
-            Triple(R.drawable.ic_photo_library, "가져오기") { importPhotos() },
+            Triple(R.drawable.ic_photo_camera, "스캔하기(카메라)") { takePhoto() },
+            Triple(R.drawable.ic_photo_library, "사진 가져오기") { importPhotos() },
+            Triple(R.drawable.ic_picture_as_pdf, "PDF 불러오기") { importPdf() },
+            Triple(R.drawable.ic_add, "빈 노트 쪽") { addNote() },
         ))
     }
 
+    /** 빈 노트 쪽: 속지를 고르면 지금 쪽 뒤에 넣는다 */
+    private fun addNote() {
+        val kinds = listOf("plain" to "무지", "lined" to "줄 노트", "grid" to "모눈", "dot" to "점")
+        Ui.choose(this, "속지", kinds.map { it.second }) { k ->
+            saveInkNow()
+            val at = if (doc.pages.isEmpty()) 0 else index + 1
+            Store.addNotePage(doc, kinds[k].first, at)
+            refreshStrip()
+            showPage(at)
+        }
+    }
+
+    private fun importPdf() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf")
+        try { startActivityForResult(i, REQ_PDF) } catch (e: Exception) { Ui.toast(this, "파일을 고를 수 없습니다") }
+    }
+
+    /** PDF의 모든 쪽을 '변환하지 않은 쪽'으로 넣는다. 화면에는 원본 PDF를 그대로 그리고, 필기할 수 있다. */
+    private fun loadPdf(u: Uri) {
+        val name = "pdf_${Store.newId()}.pdf"
+        val dst = File(doc.dir, name)
+        val dlg = AlertDialog.Builder(this).setMessage("PDF 불러오는 중…").setCancelable(false).show()
+        val firstNew = doc.pages.size
+        Engine.background({
+            try {
+                contentResolver.openInputStream(u)?.use { i -> dst.outputStream().use { i.copyTo(it) } }
+                var n = 0
+                android.os.ParcelFileDescriptor.open(dst, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    android.graphics.pdf.PdfRenderer(fd).use { r ->
+                        for (k in 0 until r.pageCount) {
+                            r.openPage(k).use { pg ->
+                                // 긴 변 2400px(재구성할 때 쓰는 크기와 같게: 필기 좌표가 어긋나지 않게)
+                                val s = 2400f / maxOf(pg.width, pg.height)
+                                val bmp = Bitmap.createBitmap((pg.width * s).toInt(), (pg.height * s).toInt(), Bitmap.Config.ARGB_8888)
+                                bmp.eraseColor(Color.WHITE)
+                                pg.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                Store.addPdfPage(doc, name, k, bmp, pg.width, pg.height)
+                                bmp.recycle()
+                                n++
+                                runOnUiThread { dlg.setMessage("PDF 불러오는 중… ${k + 1} / ${r.pageCount}쪽") }
+                            }
+                        }
+                    }
+                }
+                "ok:$n"
+            } catch (e: Throwable) {
+                "err:${e.message ?: e}"
+            }
+        }) { r ->
+            dlg.dismiss()
+            if (r.startsWith("err:")) { Ui.toast(this, "PDF를 읽지 못했습니다: " + r.removePrefix("err:")); dropIfEmpty(); return@background }
+            refreshStrip()
+            showPage(firstNew)
+            Ui.toast(this, "PDF ${r.removePrefix("ok:")}쪽을 넣었습니다 — 바로 필기할 수 있어요")
+        }
+    }
+
+    /** 스캔 전용 카메라(실시간 종이 찾기·자동 찍기·여러 장). 쓸 수 없으면 기기의 카메라 앱으로. */
     private fun takePhoto() {
+        try {
+            startActivityForResult(Intent(this, ScanCameraActivity::class.java), REQ_SCAN)
+        } catch (e: Exception) {
+            takeSystemPhoto()
+        }
+    }
+
+    private fun takeSystemPhoto() {
         val f = File(File(cacheDir, "camera").apply { mkdirs() }, "shot_${System.currentTimeMillis()}.jpg")
         pendingPhoto = f
         getPreferences(MODE_PRIVATE).edit().putString("pendingPhoto", f.absolutePath).apply()
@@ -703,6 +896,27 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
                         .setNegativeButton("그만 찍기", null).show()
                 } else dropIfEmpty()
             }
+            REQ_SCAN -> {
+                if (resultCode == RESULT_FIRST_USER) { takeSystemPhoto(); return }   // 카메라 권한이 없거나 열 수 없음
+                val files = data?.getStringArrayListExtra(ScanCameraActivity.EXTRA_FILES)
+                if (resultCode != RESULT_OK || files.isNullOrEmpty()) { dropIfEmpty(); return }
+                for (path in files) {
+                    val f = File(path)
+                    if (f.exists() && f.length() > 0) {
+                        val p = Store.addPage(doc, f)
+                        Engine.enqueue(this, doc, p)
+                        f.delete()
+                    }
+                }
+                refreshStrip()
+                showPage(doc.pages.size - 1)
+                Ui.toast(this, "${files.size}쪽을 넣었습니다 — 변환은 뒤에서 이어집니다")
+            }
+            REQ_PDF -> {
+                val u = data?.data
+                if (resultCode != RESULT_OK || u == null) { dropIfEmpty(); return }
+                loadPdf(u)
+            }
             REQ_IMPORT -> {
                 if (resultCode != RESULT_OK || data == null) { dropIfEmpty(); return }
                 val uris = ArrayList<Uri>()
@@ -721,9 +935,15 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         val p = current()
         val items = mutableListOf<Triple<Int, String, () -> Unit>>()
         if (p != null) {
-            items += Triple(R.drawable.ic_text_fields, "글 모아 보기") { editor.showAllText() }
-            items += Triple(R.drawable.ic_spellcheck, "문맥 검사") { editor.showContext() }
-            items += Triple(R.drawable.ic_refresh, "다시 변환") { reconvert(p) }
+            if (pageView.canPaste() && p.scannable) items += Triple(R.drawable.ic_content_copy, "필기 붙여넣기") {
+                if (pageView.tool != PageView.TOOL_LASSO) setTool(PageView.TOOL_LASSO)
+                pageView.paste(); updateUndo()
+            }
+            if (p.done) {
+                items += Triple(R.drawable.ic_text_fields, "글 모아 보기") { editor.showAllText() }
+                items += Triple(R.drawable.ic_spellcheck, "문맥 검사") { editor.showContext() }
+            }
+            if (p.kind != Page.KIND_NOTE) items += Triple(R.drawable.ic_refresh, if (p.isSheet && !p.done) "재구성하기(편집 가능하게)" else "다시 변환") { reconvert(p) }
             items += Triple(R.drawable.ic_arrow_upward, "앞으로") { movePage(-1) }
             items += Triple(R.drawable.ic_arrow_downward, "뒤로") { movePage(1) }
             items += Triple(R.drawable.ic_ink_eraser, "필기 지우기") { clearInk() }
@@ -812,6 +1032,10 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         const val DOCK_RIGHT = 2
         const val REQ_CAMERA = 1
         const val REQ_IMPORT = 2
+        const val REQ_PDF = 3
+        const val REQ_SCAN = 4
+        const val START_PDF = "pdf"
+        const val START_NOTE = "note"
 
         /** 다른 앱이 준 사진(content://)을 새 쪽으로 넣고 변환 대기열에 올린다. */
         fun importUri(ctx: Context, doc: Doc, u: Uri) {

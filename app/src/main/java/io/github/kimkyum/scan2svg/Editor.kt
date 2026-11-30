@@ -26,11 +26,13 @@ import java.io.File
  */
 class Editor(private val a: Activity, private val pageView: PageView, private val bar: LinearLayout,
              private val onBusy: (String?) -> Unit) {
-    enum class Unit_ { CHAR, WORD, LINE }
+    enum class Unit_ { CHAR, WORD, LINE, BLOCK }
 
     private var doc: Doc? = null
     private var page: Page? = null
     private var items: List<JSONObject> = emptyList()
+    private var blocks: List<JSONObject> = emptyList()
+    private var lastTap = floatArrayOf(0f, 0f)
     private val edits = mutableListOf<JSONObject>()
     private val redo = mutableListOf<JSONObject>()
     private var busy = false
@@ -39,7 +41,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
     private var sel: JSONObject? = null
     private var ra = 0
     private var rb = 0
-    var unit = Unit_.WORD
+    var unit = Unit_.BLOCK   // 처음에는 글상자째 고른다(낱말·줄·글자로 좁힐 수 있다)
     var groupMode = false
 
     private fun editsFile() = page?.let { p -> doc?.let { File(p.dir(it), "edits.json") } }
@@ -64,14 +66,46 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
     }
 
     private fun loadIndex() {
-        items = try {
+        try {
             val o = JSONObject(indexFile()!!.readText())
             val arr = o.getJSONArray("items")
-            List(arr.length()) { arr.getJSONObject(it) }
+            items = List(arr.length()) { arr.getJSONObject(it) }
+            val bl = o.optJSONArray("blocks") ?: JSONArray()
+            blocks = List(bl.length()) { bl.getJSONObject(it) }
         } catch (_: Exception) {
-            emptyList()
+            items = emptyList(); blocks = emptyList()
         }
     }
+
+    private fun item(id: String) = items.firstOrNull { it.optString("id") == id }
+    private fun block(id: String) = blocks.firstOrNull { it.optString("id") == id }
+
+    /** 글상자(줄 묶음) 고르기: kind=block, members=그 줄들 */
+    private fun blockSel(b: JSONObject): JSONObject = JSONObject().put("kind", "block").put("id", b.getString("id"))
+        .put("members", b.getJSONArray("members")).put("bbox", b.getJSONArray("bbox")).put("frame", b.optString("frame", ""))
+
+    /** 테두리 상자째 고르기: 상자 + 그 안의 글상자들 */
+    private fun frameSel(frameId: String): JSONObject? {
+        val f = item(frameId) ?: return null
+        val mem = JSONArray().put(frameId)
+        val fb = arr4(f, "bbox")!!
+        val r = RectF(fb[0], fb[1], fb[2], fb[3])
+        for (b in blocks) if (b.optString("frame") == frameId) {
+            val m = b.getJSONArray("members")
+            for (k in 0 until m.length()) mem.put(m.getString(k))
+            val bb = arr4(b, "bbox")!!
+            r.union(bb[0], bb[1]); r.union(bb[2], bb[3])
+        }
+        return JSONObject().put("kind", "frame").put("id", frameId).put("members", mem)
+            .put("bbox", JSONArray().put(r.left).put(r.top).put(r.right).put(r.bottom))
+    }
+
+    private fun members(s: JSONObject): List<JSONObject> {
+        val m = s.optJSONArray("members") ?: return listOf(s)
+        return (0 until m.length()).mapNotNull { item(m.getString(it)) }
+    }
+
+    private fun isGroupSel() = sel?.optString("kind").let { it == "block" || it == "frame" }
 
     fun canUndo() = edits.isNotEmpty() && !busy
     fun canRedo() = redo.isNotEmpty() && !busy
@@ -130,13 +164,22 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
 
     fun tap(x: Float, y: Float) {
         if (!active) return
+        lastTap = floatArrayOf(x, y)
         val t = textAt(x, y)
+        if (unit == Unit_.BLOCK) {
+            // 글상자째: 글자 줄이나 읽지 못한 줄을 누르면 그 줄이 든 글상자, 테두리 상자 안의 빈 곳을 누르면 테두리째
+            val hit = t ?: shapeAt(x, y)?.let { s -> if (s.optString("kind") == "part") parentOf(s) ?: s else s }
+            val bid = hit?.optString("block", "") ?: ""
+            if (bid.isNotEmpty()) block(bid)?.let { ra = 0; rb = 0; select(blockSel(it)); return }
+            val fo = hit?.optJSONArray("frame_of")
+            if (hit != null && fo != null && fo.length() > 0) frameSel(hit.getString("id"))?.let { ra = 0; rb = 0; select(it); return }
+        }
         if (t != null) {
             val n = t.optString("text").length
             val k = charAt(t, x)
             when (unit) {
                 Unit_.CHAR -> { ra = k; rb = k + 1 }
-                Unit_.LINE -> { ra = 0; rb = n }
+                Unit_.LINE, Unit_.BLOCK -> { ra = 0; rb = n }
                 Unit_.WORD -> {
                     val s = t.optString("text")
                     var i = k; var j = k + 1
@@ -157,6 +200,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
     fun drag(x0: Float, y0: Float, x1: Float, y1: Float) {
         if (!active) return
         val t = textAt(x0, y0) ?: return
+        if (unit == Unit_.BLOCK) unit = Unit_.WORD  // 펜으로 끌어 고르는 것은 글자 범위
         val k0 = charAt(t, x0)
         val k1 = charAt(t, x1)
         ra = minOf(k0, k1); rb = maxOf(k0, k1) + 1
@@ -173,6 +217,9 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
             ra = ra.coerceIn(0, n - 1); rb = rb.coerceIn(ra + 1, n)
             rects += RectF(ch.getJSONArray(ra).optDouble(0).toFloat(), it.optDouble("top").toFloat(),
                 ch.getJSONArray(rb - 1).optDouble(1).toFloat(), it.optDouble("bottom").toFloat())
+        } else if (it.optString("kind") == "block" || it.optString("kind") == "frame") {
+            val b = arr4(it, "bbox")!!
+            rects += RectF(b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4)
         } else {
             val b = arr4(it, "bbox")!!
             rects += RectF(b[0], b[1], b[2], b[3])
@@ -192,11 +239,36 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         return o
     }
 
+    /** 글상자·테두리째 고른 때: 묶음의 요소마다 같은 작업을 하는 '여러 작업 한 번에'(되돌리기도 한 번에) */
+    private fun groupOp(op: String, only: (JSONObject) -> Boolean, fill: (JSONObject) -> Unit): JSONObject {
+        val s = sel!!
+        val ops = JSONArray()
+        for (m in members(s)) if (only(m)) {
+            val o = JSONObject().put("op", op).put("id", m.getString("id"))
+            fill(o)
+            ops.put(o)
+        }
+        return JSONObject().put("op", "multi").put("ops", ops).put("sel", s.optString("kind") + ":" + s.getString("id"))
+    }
+
+    private fun act(op: String, only: (JSONObject) -> Boolean = { true }, fill: (JSONObject) -> Unit = {}) {
+        if (sel == null) return
+        commit(if (isGroupSel()) groupOp(op, only, fill) else target(op).also(fill))
+    }
+
+    private fun scaleBy(f: Double) {
+        val b = arr4(sel ?: return, "bbox") ?: return
+        act("scale") { o ->
+            o.put("factor", f)
+            if (isGroupSel()) o.put("cx", ((b[0] + b[2]) / 2).toDouble()).put("cy", ((b[1] + b[3]) / 2).toDouble())
+        }
+    }
+
     // ───────────── 작업 ─────────────
 
     fun moved(dx: Float, dy: Float) {
         if (sel == null) return
-        commit(target("move").put("dx", dx.toDouble()).put("dy", dy.toDouble()))
+        act("move") { it.put("dx", dx.toDouble()).put("dy", dy.toDouble()) }
     }
 
     private fun commit(op: JSONObject?) {
@@ -206,6 +278,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         if (op != null) { edits.add(op); redo.clear() }
         val keepId = when {
             op == null -> null
+            op.optString("op") == "multi" -> op.optString("sel").takeIf { it.isNotEmpty() && op.optJSONArray("ops")?.optJSONObject(0)?.optString("op") != "delete" }
             op.optString("op") == "delete" || op.optString("op") == "totext" -> null
             op.optString("op") == "text" -> op.optString("id")
             op.has("range") -> op.getString("id") + ":" + op.getJSONArray("range").getInt(0)
@@ -226,6 +299,12 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
             }
             loadIndex()
             pageView.reload()
+            if (keepId != null && (keepId.startsWith("block:") || keepId.startsWith("frame:"))) {
+                val id = keepId.substringAfter(":")
+                val g = if (keepId.startsWith("block:")) block(id)?.let { blockSel(it) } else frameSel(id)
+                if (g != null) select(g) else clear()
+                return@background
+            }
             val again = keepId?.let { id -> items.firstOrNull { it.optString("id") == id } }
             if (again != null) {
                 if (again.optString("kind") == "text") { ra = 0; rb = again.optString("text").length }
@@ -246,6 +325,8 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         bar.visibility = View.VISIBLE
         val kind = s.optString("kind")
         val label = when (kind) {
+            "block" -> "글상자 (${members(s).size}줄)"
+            "frame" -> "테두리 상자째"
             "text" -> "“" + s.optString("text").substring(ra, rb).take(24) + "”"
             "math" -> "수식"
             "unread" -> "읽지 못한 글자"
@@ -261,26 +342,36 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         fun chip(t: String, on: Boolean, f: () -> Unit) =
             bar.addView(Ui.chip(a, t, on) { f() }, Ui.lp().apply { marginEnd = Ui.dpi(a, 4) })
         fun icon(res: Int, d: String, f: (View) -> Unit) = bar.addView(Ui.icon(a, res, d, 40, f))
-        if (kind == "text") {
+        val inBlock = kind == "block" || kind == "frame" || s.optString("block", "").isNotEmpty()
+        if (kind == "text" || kind == "block" || kind == "frame") {
             chip("글자", unit == Unit_.CHAR) { unit = Unit_.CHAR; reselect() }
             chip("낱말", unit == Unit_.WORD) { unit = Unit_.WORD; reselect() }
             chip("줄", unit == Unit_.LINE) { unit = Unit_.LINE; reselect() }
-            icon(R.drawable.ic_edit, "글 고치기") { editText() }
+            if (inBlock) chip("글상자", unit == Unit_.BLOCK && kind == "block") { unit = Unit_.BLOCK; reselectBlock() }
+            val fr = if (kind == "block") s.optString("frame", "") else s.optString("block", "").let { b -> block(b)?.optString("frame", "") ?: "" }
+            if (fr.isNotEmpty() || kind == "frame") chip("테두리째", kind == "frame") {
+                unit = Unit_.BLOCK
+                (if (kind == "frame") null else frameSel(fr))?.let { ra = 0; rb = 0; select(it) }
+            }
+            icon(R.drawable.ic_edit, "글 고치기") { if (isGroupSel()) editBlockText() else editText() }
             icon(R.drawable.ic_font_download, "글꼴") { pickFont() }
             icon(R.drawable.ic_palette, "색") { pickColor(it) }
-            icon(R.drawable.ic_text_increase, "크게") { commit(target("scale").put("factor", 1.1)) }
-            icon(R.drawable.ic_text_decrease, "작게") { commit(target("scale").put("factor", 1 / 1.1)) }
-            if (s.optJSONArray("context")?.length() ?: 0 > 0) icon(R.drawable.ic_spellcheck, "문맥 검사") { contextFor(s) }
+            icon(R.drawable.ic_text_increase, "크게") { scaleBy(1.1) }
+            icon(R.drawable.ic_text_decrease, "작게") { scaleBy(1 / 1.1) }
+            if (isGroupSel() && members(s).any { it.optString("kind") == "unread" })
+                icon(R.drawable.ic_text_fields, "읽지 못한 줄을 글자로") { blockToText() }
+            if (kind == "text" && s.optJSONArray("context")?.length() ?: 0 > 0) icon(R.drawable.ic_spellcheck, "문맥 검사") { contextFor(s) }
         } else {
+            if (inBlock) chip("글상자", false) { unit = Unit_.BLOCK; reselectBlock() }
             chip("조각", !groupMode) { groupMode = false; Ui.toast(a, "다시 눌러 조각을 고르세요") }
             chip("묶음", groupMode) { groupMode = true; parentOf(s)?.let { ra = 0; rb = 0; select(it) } ?: buildBar() }
             if (kind == "math") icon(R.drawable.ic_function, "수식 고치기") { editLatex() }
             if (kind == "unread" || kind == "hand") icon(R.drawable.ic_text_fields, "글자로 바꾸기") { toText() }
             icon(R.drawable.ic_palette, "색") { pickColor(it) }
-            icon(R.drawable.ic_text_increase, "크게") { commit(target("scale").put("factor", 1.1)) }
-            icon(R.drawable.ic_text_decrease, "작게") { commit(target("scale").put("factor", 1 / 1.1)) }
+            icon(R.drawable.ic_text_increase, "크게") { scaleBy(1.1) }
+            icon(R.drawable.ic_text_decrease, "작게") { scaleBy(1 / 1.1) }
         }
-        icon(R.drawable.ic_delete, "지우기") { commit(target("delete")) }
+        icon(R.drawable.ic_delete, "지우기") { act("delete") }
         icon(R.drawable.ic_close, "고르기 해제") { clear() }
     }
 
@@ -289,8 +380,16 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         return if (pid.isEmpty()) null else items.firstOrNull { it.optString("id") == pid }
     }
 
+    private fun reselectBlock() {
+        val s = sel ?: return
+        val b = block(s.optString("block", "").ifEmpty { parentOf(s)?.optString("block", "") ?: "" }) ?: return
+        ra = 0; rb = 0
+        select(blockSel(b))
+    }
+
     private fun reselect() {
         val s = sel ?: return
+        if (s.optString("kind") != "text") { tap(lastTap[0], lastTap[1]); return }
         val mid = (ra + rb - 1) / 2
         val ch = s.getJSONArray("chars")
         val x = ((ch.getJSONArray(mid).optDouble(0) + ch.getJSONArray(mid).optDouble(1)) / 2).toFloat()
@@ -309,6 +408,66 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
                 val t = e.text.toString()
                 if (t != old) commit(JSONObject().put("op", "text").put("id", s.getString("id"))
                     .put("range", JSONArray().put(ra).put(rb)).put("text", t))
+            }.setNegativeButton("취소", null).show()
+    }
+
+    /** 글상자의 글을 한 번에 고친다: 줄마다 한 줄씩. 줄 수가 줄면 남는 줄은 지우고, 늘면 마지막 줄에 이어 붙인다. */
+    private fun editBlockText() {
+        val s = sel ?: return
+        val lines = members(s).filter { it.optString("kind") == "text" }
+            .sortedWith(compareBy({ Math.round(it.optDouble("baseline") / maxOf(8.0, it.optDouble("size") * 0.6)) }, { arr4(it, "bbox")!![0] }))
+        if (lines.isEmpty()) { Ui.toast(a, "이 묶음에는 글자로 바꾼 줄이 없습니다 — '읽지 못한 줄을 글자로'를 먼저 쓰세요"); return }
+        val old = lines.joinToString("\n") { it.optString("text") }
+        val e = EditText(a).apply {
+            setText(old)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            minLines = minOf(lines.size, 8); maxLines = 14
+            gravity = Gravity.TOP or Gravity.START
+        }
+        AlertDialog.Builder(a).setTitle("글상자 고치기 (${lines.size}줄)").setView(pad(e))
+            .setPositiveButton("확인") { _, _ ->
+                val nw = e.text.toString().split("\n").toMutableList()
+                if (nw.size > lines.size) {
+                    val extra = nw.subList(lines.size - 1, nw.size).joinToString(" ")
+                    while (nw.size > lines.size) nw.removeAt(nw.size - 1)
+                    nw[lines.size - 1] = extra
+                }
+                val ops = JSONArray()
+                for ((i, ln) in lines.withIndex()) {
+                    val t = nw.getOrNull(i) ?: ""
+                    if (t != ln.optString("text")) ops.put(JSONObject().put("op", "text").put("id", ln.getString("id")).put("text", t))
+                }
+                if (ops.length() > 0) commit(JSONObject().put("op", "multi").put("ops", ops).put("sel", s.optString("kind") + ":" + s.getString("id")))
+            }.setNegativeButton("취소", null).show()
+    }
+
+    /** 글상자 안의 읽지 못한 줄(윤곽)을 같은 글상자의 다른 줄과 같은 글꼴·크기의 글자로 바꾼다. 줄마다 글을 확인·고쳐 넣는다. */
+    private fun blockToText() {
+        val s = sel ?: return
+        val un = members(s).filter { it.optString("kind") == "unread" }.sortedBy { arr4(it, "bbox")!![1] }
+        if (un.isEmpty()) return
+        val texts = members(s).filter { it.optString("kind") == "text" }
+        val rep = texts.groupBy { it.optString("family") + "|" + it.optInt("weight") }
+            .maxByOrNull { (_, v) -> v.sumOf { it.optString("text").length } }?.value?.firstOrNull()
+        val size = texts.filter { rep != null && it.optString("family") == rep.optString("family") }.map { it.optDouble("size") }.sorted()
+            .let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+        val col = Ui.col(a)
+        val edits = un.map { u ->
+            EditText(a).apply { setText(u.optString("ocr")); hint = "이 줄의 글" }.also { col.addView(it) }
+        }
+        col.addView(Ui.text(a, if (rep != null) "글꼴: ${rep.optString("font")} (글상자의 다른 줄과 같게)" else "글꼴: 기본 고딕", 12f, Ui.DIM))
+        AlertDialog.Builder(a).setTitle("읽지 못한 줄을 글자로 (${un.size}줄)").setView(ScrollView(a).apply { addView(pad(col)) })
+            .setPositiveButton("바꾸기") { _, _ ->
+                val ops = JSONArray()
+                for ((u, e) in un.zip(edits)) {
+                    val t = e.text.toString().trim()
+                    if (t.isEmpty()) continue
+                    val o = JSONObject().put("op", "totext").put("id", u.getString("id")).put("text", t).put("kind", "serif")
+                    if (rep != null) o.put("family", rep.optString("family")).put("weight", rep.optInt("weight", 400))
+                    if (size > 0) o.put("size", size)
+                    ops.put(o)
+                }
+                if (ops.length() > 0) commit(JSONObject().put("op", "multi").put("ops", ops).put("sel", s.optString("kind") + ":" + s.getString("id")))
             }.setNegativeButton("취소", null).show()
     }
 
@@ -344,20 +503,29 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
 
     private fun pickColor(anchor: View) {
         val s = sel ?: return
-        val cur = try { Color.parseColor(s.optString("color", "#000000")) } catch (_: Exception) { Color.BLACK }
+        val rep = if (isGroupSel()) members(s).firstOrNull { it.optString("kind") == "text" } ?: members(s).firstOrNull() ?: s else s
+        val cur = try { Color.parseColor(rep.optString("color", "#000000")) } catch (_: Exception) { Color.BLACK }
         val row = Ui.row(a)
         var pw: android.widget.PopupWindow? = null
         for (c in (listOf(cur) + colors).distinct()) row.addView(Ui.swatch(a, c, c == cur) {
             pw?.dismiss()
-            commit(target("color").put("color", String.format("#%06X", c and 0xFFFFFF)))
+            // 테두리째 고른 때도 글자 색만 바꾼다(상자 선 색은 상자를 따로 골라 바꾼다)
+            act("color", only = { m -> s.optString("kind") != "frame" || m.optString("kind") != "shape" }) {
+                it.put("color", String.format("#%06X", c and 0xFFFFFF))
+            }
         })
         pw = Ui.popup(anchor, row)
     }
 
     private var families: JSONArray? = null
 
+    /** 글꼴 바꾸기: 글상자째면 그 안의 글자 줄 모두에 */
+    private fun applyFont(o: JSONObject) = act("font", only = { it.optString("kind") == "text" }) { mergeInto(it, o) }
+
     private fun pickFont() {
-        val s = sel ?: return
+        val s0 = sel ?: return
+        val s = if (isGroupSel()) members(s0).firstOrNull { it.optString("kind") == "text" }
+            ?: run { Ui.toast(a, "이 묶음에는 글자로 바꾼 줄이 없습니다"); return } else s0
         val opts = mutableListOf<Pair<String, JSONObject>>()
         opts += "기본 고딕" to JSONObject().put("default", "sans")
         opts += "기본 명조" to JSONObject().put("default", "serif")
@@ -376,7 +544,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
             opts += "모든 글꼴에서 고르기…" to JSONObject().put("all", true)
             Ui.choose(a, "글꼴 (지금: ${s.optString("font")})", opts.map { it.first }) { k ->
                 val o = opts[k].second
-                if (o.optBoolean("all")) pickFamily(names) else commit(mergeInto(target("font"), o))
+                if (o.optBoolean("all")) pickFamily(names) else applyFont(o)
             }
         }
     }
@@ -386,9 +554,9 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         Ui.choose(a, "글꼴 모음", names.map { it.getString(0) }) { k ->
             val f = names[k]
             val ws = f.getJSONArray(1)
-            if (ws.length() <= 1) commit(target("font").put("family", f.getString(0)).put("weight", ws.optInt(0, 400)))
+            if (ws.length() <= 1) applyFont(JSONObject().put("family", f.getString(0)).put("weight", ws.optInt(0, 400)))
             else Ui.choose(a, f.getString(0) + " 굵기", (0 until ws.length()).map { "${ws.getInt(it)}" }) { j ->
-                commit(target("font").put("family", f.getString(0)).put("weight", ws.getInt(j)))
+                applyFont(JSONObject().put("family", f.getString(0)).put("weight", ws.getInt(j)))
             }
         }
     }

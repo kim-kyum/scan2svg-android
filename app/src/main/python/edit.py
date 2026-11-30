@@ -51,8 +51,8 @@ def assign_ids(layers):
                 el["id"] = f"{p}{n}"
 
 
-def save_elements(page_dir, W, H, page_mm, layers, review=None):
-    page = dict(W=W, H=H, page_mm=page_mm, review=review or [],
+def save_elements(page_dir, W, H, page_mm, layers, review=None, blocks=None):
+    page = dict(W=W, H=H, page_mm=page_mm, review=review or [], blocks=blocks or [],
                 layers=[(lid, label, [_strip(e) for e in els]) for lid, label, els in layers])
     with open(os.path.join(page_dir, "elements.pkl"), "wb") as f:
         pickle.dump(page, f, protocol=4)
@@ -167,8 +167,33 @@ def write_index(page_dir, page):
             elif el["type"] != "image":
                 it.update(color=_hex(el.get("bgr")), shape=el["type"])
             items.append(it)
+    blocks = _blocks_index(page.get("blocks") or [], items)
     with open(os.path.join(page_dir, "elements.json"), "w", encoding="utf-8") as f:
-        json.dump(dict(W=W, H=H, items=items), f, ensure_ascii=False)
+        json.dump(dict(W=W, H=H, items=items, blocks=blocks), f, ensure_ascii=False)
+
+
+def _blocks_index(blocks, items):
+    """글상자(줄 묶음)와 그 테두리 상자. 줄을 범위 편집으로 나눈 조각(t5:3)·글자로 바꾼 줄(u4:t)도 원래 줄의 글상자에 든다.
+    각 요소에 block(글상자 id)을, 테두리 상자에는 frame_of(글상자 id 목록)를 적고, 글상자 목록을 돌려준다."""
+    base_of = {}
+    for B in blocks:
+        for m in B["members"]:
+            base_of[m] = B["id"]
+    by_id = {it["id"]: it for it in items}
+    out = []
+    for B in blocks:
+        mem = [it for it in items if it["kind"] != "part" and base_of.get(it["id"].split(":")[0]) == B["id"]]
+        if not mem:
+            continue
+        for it in mem:
+            it["block"] = B["id"]
+        bs = [it["bbox"] for it in mem]
+        fr = B.get("frame") if B.get("frame") in by_id else None
+        if fr:
+            by_id[fr].setdefault("frame_of", []).append(B["id"])
+        out.append(dict(id=B["id"], members=[it["id"] for it in mem], frame=fr,
+                        bbox=[min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs)]))
+    return out
 
 
 # ───────────────────────── 편집 적용 ─────────────────────────
@@ -236,7 +261,11 @@ class _Page:
         if el["type"] != "group" or self.parent(id_) is not None or "box" not in el:
             return False
         txt = (op.get("text") or el.get("ocr") or "").strip()
-        face = S.default_face(self.faces, None, weight=int(op.get("weight", 400)), kind=op.get("kind", "sans"))
+        face = None
+        if op.get("family"):  # 글상자의 다른 줄과 같은 글꼴로
+            face = self.face(op["family"], op.get("weight", 400), op.get("italic", False))
+        if face is None:
+            face = S.default_face(self.faces, None, weight=int(op.get("weight", 400)), kind=op.get("kind", "sans"))
         if not txt or face is None:
             return False
         x0, y0, x1, y1 = el["box"]
@@ -244,9 +273,11 @@ class _Page:
         bb = pf.getbbox(txt)
         ink_h = max(1, bb[3] - bb[1])
         size = 100.0 * (y1 - y0) / ink_h
+        if op.get("size"):  # 글상자의 다른 줄과 같은 크기로
+            size = float(op["size"])
         # 글자 높이만으로 정한 크기가 상자보다 훨씬 넓게 그려지면 줄인다
         wid = S.t_len(face.pil(size), txt, None)
-        if wid > 1.12 * (x1 - x0):
+        if wid > 1.12 * (x1 - x0) and not op.get("size"):
             size *= 1.12 * (x1 - x0) / wid
         top = bb[1] * size / 100.0
         bgr = next((it.get("bgr") for it in el["items"] if it.get("bgr") is not None), None)
@@ -263,6 +294,15 @@ class _Page:
         return True
 
     def apply(self, op):
+        if op.get("op") == "multi":
+            # 글상자·테두리째 고치기: 여러 작업을 한 번에(되돌리기도 한 번에). 하나라도 되면 성공으로 친다
+            ok = False
+            for sub in op.get("ops", []):
+                try:
+                    ok = self.apply(sub) or ok
+                except Exception:
+                    pass
+            return ok
         id_ = op.get("id")
         if id_ not in self.index:
             return False
@@ -322,6 +362,8 @@ class _Page:
             k = float(op["factor"])
             x0, y0, x1, y1 = bbox(el, self.p["W"], self.p["H"])
             cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            if "cx" in op and "cy" in op:  # 여러 요소를 함께 키울 때는 묶음 전체의 가운데를 기준으로
+                cx, cy = float(op["cx"]), float(op["cy"])
             if t == "text":
                 el["size"] *= k
                 el["wsp"] = el.get("wsp", 0.0) * k

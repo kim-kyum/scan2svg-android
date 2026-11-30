@@ -70,6 +70,7 @@ def _options(opts):
         o = {}
     S.FALLBACK_FONT = bool(o.get("fallback_font", True))
     S.CONTEXT_CHECK = bool(o.get("context_check", True))
+    return o
 
 
 def _progress(bridge):
@@ -91,7 +92,8 @@ def run(image_path, out_dir, font_dirs, cache_dir, bridge, model_dir="", opts=""
         _fault_on(cache_dir)
         S.LOG_SINK = lambda s: bridge.log(str(s))
         S.PROGRESS = _progress(bridge)
-        _options(opts)
+        o = _options(opts)
+        rect = not bool(o.get("no_rectify"))  # 불러온 PDF 쪽: 이미 반듯하다
         S.CACHE_DIR = cache_dir
         ocr = _DeviceOcr(bridge, cache_dir)
         S.OCR_BACKEND = ocr
@@ -104,7 +106,7 @@ def run(image_path, out_dir, font_dirs, cache_dir, bridge, model_dir="", opts=""
         # 1단계: 펴기·보정만 먼저 해서 '스캔'을 내놓는다(앱이 바로 열고 필기할 수 있게)
         import time as _t
         t0 = _t.time()
-        prepared = S.prepare(image_path, max_side=2400)
+        prepared = S.prepare(image_path, max_side=2400, do_rectify=rect)
         flat = prepared[0]
         import cv2
         tmp = os.path.join(out_dir, "result_scan.jpg.tmp")
@@ -118,7 +120,7 @@ def run(image_path, out_dir, font_dirs, cache_dir, bridge, model_dir="", opts=""
             pass
         # 2단계: 재구성
         stats = S.process(image_path, os.path.join(out_dir, "result.svg"),
-                          font_dirs=[str(d) for d in font_dirs], max_side=2400, prepared=prepared)
+                          font_dirs=[str(d) for d in font_dirs], max_side=2400, do_rectify=rect, prepared=prepared)
         stats["ocr_calls"] = ocr.n
         return json.dumps(dict(ok=True, stats=stats), ensure_ascii=False, default=str)
     except BaseException as e:  # process()는 입력이 잘못되면 SystemExit를 던진다

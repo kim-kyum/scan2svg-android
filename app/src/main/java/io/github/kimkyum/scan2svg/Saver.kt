@@ -102,6 +102,49 @@ object Saver {
 
     private fun clean(s: String) = Store.fileName(s.trim()).replace(" ", "_").ifEmpty { "scan" }
 
+    /** 문서함에서 고른 묶음들을 PDF로: 각각 하나씩(merged=false) 또는 고른 순서대로 합쳐 하나로(merged=true).
+     *  만든 뒤 '저장(문서/Scan2SVG)'과 '보내기' 중 고르게 한다. */
+    fun exportDocs(a: Activity, docs: List<Doc>, merged: Boolean) {
+        if (docs.isEmpty()) return
+        val dlg = AlertDialog.Builder(a).setMessage("PDF 만드는 중…").setCancelable(false).show()
+        Engine.background({
+            val dir = File(Pipeline.outDir(a), "export").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+            val items = mutableListOf<Item>()
+            val errs = mutableListOf<String>()
+            val jobs = if (merged) listOf(docs) else docs.map { listOf(it) }
+            for (group in jobs) {
+                val name = if (group.size == 1) clean(group[0].title) + ".pdf" else clean(group[0].title) + "_외_${group.size - 1}개_합본.pdf"
+                try {
+                    val out = File(dir, name)
+                    val r = Pipeline.exportPdfMulti(a, group.flatMap { d -> d.pages.map { d to it } }, out,
+                        if (group.size == 1) group[0].title else group.joinToString(" + ") { it.title })
+                    if (!r.optBoolean("ok")) throw RuntimeException(r.optString("error"))
+                    items += Item(out, name, "application/pdf")
+                } catch (e: Throwable) {
+                    errs += "$name: ${e.message ?: e}"
+                }
+            }
+            items to errs.joinToString("\n")
+        }) { (items, err) ->
+            dlg.dismiss()
+            if (items.isEmpty()) {
+                AlertDialog.Builder(a).setTitle("만들지 못했습니다").setMessage(err).setPositiveButton("닫기", null).show()
+                return@background
+            }
+            AlertDialog.Builder(a).setTitle("PDF ${items.size}개를 만들었습니다")
+                .setMessage(items.joinToString("\n") { it.name } + if (err.isNotEmpty()) "\n\n못 만든 것:\n$err" else "")
+                .setPositiveButton("저장") { _, _ ->
+                    if (Build.VERSION.SDK_INT < 29 &&
+                        a.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                        a.requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 77)
+                        Ui.toast(a, "저장 권한을 허용한 뒤 다시 눌러 주세요")
+                    } else saveAll(a, items)
+                }
+                .setNeutralButton("보내기") { _, _ -> shareAll(a, items) }
+                .setNegativeButton("닫기", null).show()
+        }
+    }
+
     /** (종류, 파일 이름, 쪽 번호) 목록 */
     private fun plan(doc: Doc, pages: List<Int>, kinds: Set<String>, base: String): List<Triple<String, String, Int>> {
         val out = mutableListOf<Triple<String, String, Int>>()
@@ -117,7 +160,7 @@ object Saver {
             if ("rec_png" in kinds) out += Triple("rec_png", "${base}_${num(i)}_재구성.png", i)
         }
         if ("pdf" in kinds) {
-            val done = pages.filter { doc.pages.getOrNull(it)?.done == true }
+            val done = pages.filter { doc.pages.getOrNull(it)?.let { p -> p.done || p.isSheet } == true }
             if (done.size == 1 && pages.size == 1) out += Triple("pdf", "${base}_${num(done[0])}.pdf", done[0])
             else if (done.isNotEmpty()) out += Triple("pdf", "$base.pdf", -1)
         }
@@ -173,7 +216,7 @@ object Saver {
                     }
                     "diag" -> { zipDiag(a, doc.pages[i].dir(doc), out); items += Item(out, name, "application/zip") }
                     "pdf" -> {
-                        val ps = if (i >= 0) listOf(doc.pages[i]) else doc.pages.filter { it.done }
+                        val ps = if (i >= 0) listOf(doc.pages[i]) else doc.pages.filter { it.done || it.isSheet }
                         val r = Pipeline.exportPdf(a, doc, ps, out)
                         if (!r.optBoolean("ok")) throw RuntimeException(r.optString("error"))
                         items += Item(out, name, "application/pdf")

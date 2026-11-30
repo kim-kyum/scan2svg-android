@@ -86,14 +86,17 @@ object Pipeline {
 
     /** 사진 한 장을 변환해 page_dir에 결과를 남긴다. 오래 걸린다(수십 초): 백그라운드 스레드에서만 부른다. */
     fun runPage(ctx: Context, input: File, pageDir: File, onLog: (String) -> Unit,
-                onProgress: (Float, String) -> Unit = { _, _ -> }, onScan: (Int, Int) -> Unit = { _, _ -> }): JSONObject = try {
+                onProgress: (Float, String) -> Unit = { _, _ -> }, onScan: (Int, Int) -> Unit = { _, _ -> },
+                noRectify: Boolean = false): JSONObject = try {
         pageDir.mkdirs()
+        // 불러온 PDF 쪽은 이미 반듯한 종이 → 용지 찾기·펴기를 건너뛴다
+        val opts = JSONObject(Settings.options(ctx)).apply { if (noRectify) put("no_rectify", true) }.toString()
         JSONObject(
             python(ctx).getModule("android_main").callAttr(
                 "run_page", input.absolutePath, pageDir.absolutePath, fontDirs(ctx), cacheDir(ctx).absolutePath,
                 Bridge(ctx, onLog, onProgress, onScan),
                 if (Ort.available(ctx)) Ort.modelDir(ctx).absolutePath else "",
-                Settings.options(ctx),
+                opts,
             ).toString()
         )
     } catch (e: Throwable) {
@@ -121,17 +124,22 @@ object Pipeline {
     }
 
     /** 여러 쪽(필기 포함)을 PDF 하나로. 백그라운드 스레드에서만 부른다. */
-    fun exportPdf(ctx: Context, doc: Doc, pages: List<Page>, out: File, forceVector: Boolean = false): JSONObject = try {
+    fun exportPdf(ctx: Context, doc: Doc, pages: List<Page>, out: File, forceVector: Boolean = false): JSONObject =
+        exportPdfMulti(ctx, pages.map { doc to it }, out, doc.title, forceVector)
+
+    /** 여러 묶음의 쪽들을 PDF 하나로(문서함에서 여러 개를 골라 합쳐 내보낼 때) */
+    fun exportPdfMulti(ctx: Context, pages: List<Pair<Doc, Page>>, out: File, title: String, forceVector: Boolean = false): JSONObject = try {
         val arr = JSONArray()
-        for (p in pages) {
+        for ((doc, p) in pages) {
             if (!p.svg(doc).exists()) continue
             val o = JSONObject().put("svg", p.svg(doc).absolutePath)
             if (p.ink(doc).exists()) o.put("ink", p.ink(doc).absolutePath)
             if (!forceVector && p.bg == Page.BG_SCAN && p.scan(doc).exists()) o.put("scan", p.scan(doc).absolutePath)
             arr.put(o)
         }
+        if (arr.length() == 0) throw RuntimeException("내보낼 쪽이 없습니다(변환이 끝난 쪽만 PDF로 만들 수 있습니다)")
         out.parentFile?.mkdirs()
-        val spec = JSONObject().put("title", doc.title).put("pages", arr)
+        val spec = JSONObject().put("title", title).put("pages", arr)
         JSONObject(
             python(ctx).getModule("android_main").callAttr(
                 "export_pdf", spec.toString(), out.absolutePath, fontDirs(ctx), cacheDir(ctx).absolutePath,
@@ -225,12 +233,12 @@ object Engine {
                     CrashLog.mark(app, CrashLog.context + " · 단계: $label")
                     last = System.currentTimeMillis()
                     notify(doc, page)
-                }) { w, h ->
+                }, { w, h ->
                     page.widthPx = w; page.heightPx = h; page.scanReady = true
                     page.message = "스캔 준비됨 — 재구성 중(그동안 스캔 보기에서 필기할 수 있습니다)"
                     Store.save(doc)
                     notify(doc, page)
-                }
+                }, noRectify = page.kind == Page.KIND_PDF)
                 File(page.dir(doc), "log.txt").writeText(r.toString(1))
                 if (r.optBoolean("ok") && page.svg(doc).exists()) {
                     val st = r.optJSONObject("stats") ?: JSONObject()
@@ -240,6 +248,7 @@ object Engine {
                     page.seconds = st.optDouble("total_sec", 0.0)
                     page.textLines = st.optJSONObject("counts")?.optInt("text_lines") ?: 0
                     page.status = Page.STATUS_DONE
+                    if (page.kind == Page.KIND_PDF) page.bg = Page.BG_VECTOR   // 재구성한 PDF 쪽은 재구성 보기로
                     page.message = "완료 — 글자 ${page.textLines}줄 (${"%.0f".format(page.seconds)}초)"
                 } else {
                     page.status = Page.STATUS_FAILED

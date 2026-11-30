@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 카메라는 기기의 카메라 앱을 불러 쓰므로 권한이 필요 없다. 인터넷 권한도 없다: 모든 처리는 기기 안에서 한다. -->
+    <!-- 카메라: 앱 안의 스캔 카메라(실시간 종이 찾기)용. 허용하지 않으면 기기의 카메라 앱을 쓴다. 인터넷 권한은 없다: 모든 처리는 기기 안에서 한다. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- 안드로이드 9 이하에서 '문서/Scanote' 폴더에 저장할 때만 필요(10부터는 권한 없이 저장한다) -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
@@ -43,6 +45,12 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false"
             android:hardwareAccelerated="true" />
+
+        <activity
+            android:name=".ScanCameraActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

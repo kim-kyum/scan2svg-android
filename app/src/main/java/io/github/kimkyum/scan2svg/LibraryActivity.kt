@@ -47,8 +47,10 @@ class LibraryActivity : Activity(), Engine.Listener {
 
         // 큰 아이콘 단추: 찍기 · 가져오기 · 예시
         val actions = Ui.row(this).apply { setPadding(0, Ui.dpi(context, 10), 0, Ui.dpi(context, 6)) }
-        for ((res, label, start) in listOf(Triple(R.drawable.ic_photo_camera, "찍기", DocActivity.START_CAMERA),
-                Triple(R.drawable.ic_photo_library, "가져오기", DocActivity.START_IMPORT),
+        for ((res, label, start) in listOf(Triple(R.drawable.ic_photo_camera, "스캔", DocActivity.START_CAMERA),
+                Triple(R.drawable.ic_photo_library, "사진", DocActivity.START_IMPORT),
+                Triple(R.drawable.ic_picture_as_pdf, "PDF", DocActivity.START_PDF),
+                Triple(R.drawable.ic_add, "노트", DocActivity.START_NOTE),
                 Triple(R.drawable.ic_science, "예시", DocActivity.START_SAMPLE))) {
             val t = Ui.tile(this, res, label, start == DocActivity.START_CAMERA) { newDoc(start) }
             actions.addView(t, LinearLayout.LayoutParams(0, Ui.dpi(this, 84), 1f).apply { setMargins(Ui.dpi(this@LibraryActivity, 4), 0, Ui.dpi(this@LibraryActivity, 4), 0) })
@@ -57,12 +59,23 @@ class LibraryActivity : Activity(), Engine.Listener {
         fontInfo = Ui.text(this, "", 12f, Ui.DIM).apply { setPadding(Ui.dpi(context, 4), 0, 0, Ui.dpi(context, 8)) }
         root.addView(fontInfo)
 
+        // 고르기 막대: 문서를 꾹 누르면 고르기가 시작되고, 고른 개수에 따라 할 수 있는 일이 바뀐다
+        selBar = Ui.row(this).apply {
+            background = Ui.round(Ui.SURFACE2, Ui.dp(context, 12f))
+            setPadding(Ui.dpi(context, 6), Ui.dpi(context, 4), Ui.dpi(context, 6), Ui.dpi(context, 4))
+            visibility = View.GONE
+        }
+        root.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(selBar) },
+            Ui.lp(-1, -2).apply { bottomMargin = Ui.dpi(this@LibraryActivity, 8) })
         list = ListView(this).apply {
             divider = null
             dividerHeight = Ui.dpi(context, 8)
             adapter = this@LibraryActivity.adapter
-            setOnItemClickListener { _, _, pos, _ -> openDoc(this@LibraryActivity.adapter.getItem(pos).id) }
-            setOnItemLongClickListener { _, _, pos, _ -> docMenu(this@LibraryActivity.adapter.getItem(pos)); true }
+            setOnItemClickListener { _, _, pos, _ ->
+                val d = this@LibraryActivity.adapter.getItem(pos)
+                if (selected.isNotEmpty()) toggle(d) else openDoc(d.id)
+            }
+            setOnItemLongClickListener { _, _, pos, _ -> toggle(this@LibraryActivity.adapter.getItem(pos)); true }
         }
         empty = Ui.text(this, "아직 문서가 없습니다. 위에서 사진을 찍거나 가져와 보세요.", 15f, Ui.DIM).apply {
             gravity = Gravity.CENTER; setPadding(0, Ui.dpi(context, 40), 0, 0)
@@ -100,6 +113,7 @@ class LibraryActivity : Activity(), Engine.Listener {
 
     private fun refresh() {
         adapter.docs = Store.all(this)
+        selected.retainAll(adapter.docs.map { it.id }.toSet())
         adapter.notifyDataSetChanged()
         empty.visibility = if (adapter.docs.isEmpty()) View.VISIBLE else View.GONE
         val n = Pipeline.userFontDir(this).listFiles()?.count { it.isFile } ?: 0
@@ -132,24 +146,64 @@ class LibraryActivity : Activity(), Engine.Listener {
         openDoc(d.id)
     }
 
-    private fun docMenu(d: Doc) {
-        Ui.sheet(this, d.title, listOf(
-            Triple(R.drawable.ic_open_in_new, "열기") { openDoc(d.id) },
-            Triple(R.drawable.ic_title, "제목 바꾸기") { rename(d) },
-            Triple(R.drawable.ic_delete, "삭제") {
-                AlertDialog.Builder(this).setTitle("'${d.title}'을 지울까요?")
-                    .setMessage("쪽 ${d.pages.size}개와 필기가 모두 지워집니다.")
-                    .setPositiveButton("삭제") { _, _ -> Store.delete(this, d); refresh() }
-                    .setNegativeButton("취소", null).show()
-            },
-        ))
+    // ───────────── 고르기 ─────────────
+    private lateinit var selBar: LinearLayout
+    private val selected = LinkedHashSet<String>()   // 고른 순서 = 합칠 때의 순서
+
+    private fun toggle(d: Doc) {
+        if (!selected.remove(d.id)) selected.add(d.id)
+        updateSelBar()
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun clearSel() {
+        selected.clear(); updateSelBar(); adapter.notifyDataSetChanged()
+    }
+
+    @Deprecated("framework API")
+    override fun onBackPressed() {
+        if (selected.isNotEmpty()) clearSel() else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    private fun selDocs() = selected.mapNotNull { Store.get(this, it) }
+
+    private fun updateSelBar() {
+        selBar.removeAllViews()
+        val docs = selDocs()
+        if (docs.isEmpty()) { selBar.visibility = View.GONE; return }
+        selBar.visibility = View.VISIBLE
+        selBar.addView(Ui.icon(this, R.drawable.ic_close, "고르기 그만") { clearSel() })
+        selBar.addView(Ui.text(this, "${docs.size}개 고름", 15f, bold = true).apply { setPadding(Ui.dpi(context, 4), 0, Ui.dpi(context, 10), 0) })
+        fun chip(t: String, f: () -> Unit) = selBar.addView(Ui.chip(this, t, false) { f() }, Ui.lp().apply { marginEnd = Ui.dpi(this@LibraryActivity, 6) })
+        if (docs.size == 1) {
+            val d = docs[0]
+            chip("열기") { clearSel(); openDoc(d.id) }
+            chip("PDF 내보내기") { Saver.exportDocs(this, docs, merged = false) }
+            chip("이름 바꾸기") { rename(d) }
+            chip("삭제") { confirmDelete(docs) }
+        } else {
+            chip("PDF 내보내기(각각)") { Saver.exportDocs(this, docs, merged = false) }
+            chip("PDF 합쳐 내보내기") { Saver.exportDocs(this, docs, merged = true) }
+            chip("삭제") { confirmDelete(docs) }
+        }
+        if (docs.size < adapter.docs.size) chip("모두 고르기") {
+            adapter.docs.forEach { selected.add(it.id) }; updateSelBar(); adapter.notifyDataSetChanged()
+        }
+    }
+
+    private fun confirmDelete(docs: List<Doc>) {
+        val pages = docs.sumOf { it.pages.size }
+        AlertDialog.Builder(this).setTitle(if (docs.size == 1) "'${docs[0].title}'을 지울까요?" else "문서 ${docs.size}개를 지울까요?")
+            .setMessage("쪽 ${pages}개와 필기가 모두 지워지고, 되살릴 수 없습니다.")
+            .setPositiveButton("삭제") { _, _ -> docs.forEach { Store.delete(this, it) }; selected.clear(); updateSelBar(); refresh() }
+            .setNegativeButton("취소", null).show()
     }
 
     private fun rename(d: Doc) {
         val e = EditText(this).apply { setText(d.title); setSelection(text.length) }
         AlertDialog.Builder(this).setTitle("제목").setView(e)
             .setPositiveButton("확인") { _, _ ->
-                d.title = e.text.toString().trim().ifEmpty { d.title }; Store.save(d); refresh()
+                d.title = e.text.toString().trim().ifEmpty { d.title }; Store.save(d); refresh(); updateSelBar()
             }.setNegativeButton("취소", null).show()
     }
 
@@ -227,6 +281,10 @@ class LibraryActivity : Activity(), Engine.Listener {
                 }, Ui.lp(0, -2, 1f))
             }
             val d = docs[p]
+            val on = d.id in selected
+            row.background = if (on) android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = Ui.dp(ctx, 14f); setColor(Ui.SURFACE2); setStroke(Ui.dpi(ctx, 3), Ui.ACCENT)
+            } else Ui.round(Ui.SURFACE, Ui.dp(ctx, 14f))
             val img = row.getChildAt(0) as ImageView
             val texts = row.getChildAt(1) as LinearLayout
             (texts.getChildAt(0) as TextView).text = d.title

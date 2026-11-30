@@ -135,8 +135,17 @@ class PageView(ctx: Context) : View(ctx) {
     // ───────────── 쪽 불러오기 ─────────────
 
     /** 쪽을 바꾼다. 그림은 백그라운드에서 읽는다. */
-    fun setPage(pdf: File?, scan: File?, photo: File?, w: Int, h: Int, mode: Mode, ink: MutableList<Stroke>) {
+    // 불러온 PDF 쪽: 스캔 보기에서 그림 대신 원본 PDF의 그 쪽을 그대로(확대해도 선명하게) 그린다
+    private var srcPdf: File? = null
+    private var srcIndex = 0
+    /** 노트 쪽의 속지 무늬: "", plain, lined, grid, dot */
+    var paper = ""
+        set(v) { field = v; invalidate() }
+
+    fun setPage(pdf: File?, scan: File?, photo: File?, w: Int, h: Int, mode: Mode, ink: MutableList<Stroke>,
+                source: File? = null, sourceIndex: Int = 0, paperKind: String = "") {
         pdfFile = pdf; scanFile = scan; photoFile = photo
+        srcPdf = source?.takeIf { it.exists() }; srcIndex = sourceIndex; paper = paperKind
         if (w > 0 && h > 0) { pageW = w.toFloat(); pageH = h.toFloat() }
         strokes = ink
         undoStack.clear(); redoStack.clear()
@@ -160,6 +169,7 @@ class PageView(ctx: Context) : View(ctx) {
         val token = ++loadToken
         tile = null; tileMatrix = null
         val pdf = pdfFile; val scan = scanFile; val photo = photoFile
+        val src = srcPdf; val si = srcIndex
         val vw = max(width, 800)
         bg {
             if (pageChanged) closeRenderer()
@@ -167,10 +177,12 @@ class PageView(ctx: Context) : View(ctx) {
             var w = pageW
             var h = pageH
             try {
-                when (md) {
-                    Mode.VECTOR -> if (pdf != null && pdf.exists()) {
-                        val r = openRenderer(pdf)
-                        r?.openPage(0)?.use { pg ->
+                val vecFile = if (md == Mode.VECTOR) pdf else if (md == Mode.SCAN) src else null
+                val vecIndex = if (md == Mode.VECTOR) 0 else si
+                when {
+                    md != Mode.PHOTO && vecFile != null && vecFile.exists() -> {
+                        val r = openRenderer(vecFile)
+                        r?.openPage(vecIndex.coerceIn(0, r.pageCount - 1))?.use { pg ->
                             val bw = min(2000, max(1200, (vw * 1.5f).toInt()))
                             val bh = (bw.toFloat() * pg.height / pg.width).toInt()
                             bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also {
@@ -179,8 +191,9 @@ class PageView(ctx: Context) : View(ctx) {
                             }
                         }
                     }
-                    Mode.SCAN -> if (scan != null && scan.exists()) bmp = decode(scan, 3000)
-                    Mode.PHOTO -> if (photo != null && photo.exists()) {
+                    md == Mode.VECTOR -> {}
+                    md == Mode.SCAN -> if (scan != null && scan.exists()) bmp = decode(scan, 3000)
+                    md == Mode.PHOTO -> if (photo != null && photo.exists()) {
                         bmp = decode(photo, 3000)?.let { rotateByExif(photo, it) }
                         bmp?.let { w = it.width.toFloat(); h = it.height.toFloat() }
                     }
@@ -235,11 +248,16 @@ class PageView(ctx: Context) : View(ctx) {
         return r
     }
 
+    private var rendererFile: File? = null
+    private var tileIndex = 0
+
     private fun openRenderer(f: File): PdfRenderer? {
-        renderer?.let { return it }
+        if (renderer != null && rendererFile == f) return renderer
+        closeRenderer()
         return try {
             val fd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
             rendererFd = fd
+            rendererFile = f
             PdfRenderer(fd).also { renderer = it }
         } catch (e: Exception) {
             null
@@ -249,8 +267,11 @@ class PageView(ctx: Context) : View(ctx) {
     private fun closeRenderer() {
         try { renderer?.close() } catch (e: Exception) {}
         try { rendererFd?.close() } catch (e: Exception) {}
-        renderer = null; rendererFd = null
+        renderer = null; rendererFd = null; rendererFile = null
     }
+
+    /** 확대 타일을 PDF로 다시 그릴 수 있는 보기인가(재구성 보기, 또는 불러온 PDF의 스캔 보기) */
+    private fun vectorView() = mode == Mode.VECTOR || (mode == Mode.SCAN && srcPdf != null)
 
     fun release() {
         loadToken++
@@ -284,7 +305,15 @@ class PageView(ctx: Context) : View(ctx) {
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
-        fit()
+        // 고르기 막대 같은 것이 위에 나타나 화면 높이만 조금 바뀐 때는 확대 상태를 그대로 둔다
+        // (전에는 늘 '맞춤'으로 돌아가서, 글자를 누를 때마다 쪽 전체 보기로 튀었다)
+        val wasFit = ow == 0 || oh == 0 || !fitted ||
+            abs(scale() - min(ow / viewW, oh / viewH) * 0.98f) < 0.02f * scale()
+        if (wasFit) { fit(); return }
+        // 화면 가운데에 있던 쪽의 점이 계속 가운데에 오도록 옮긴다
+        m.postTranslate((w - ow) / 2f, (h - oh) / 2f)
+        clampPan()
+        afterMove()
     }
 
     private fun scale(): Float {
@@ -303,7 +332,7 @@ class PageView(ctx: Context) : View(ctx) {
     private val tileRunnable = Runnable { renderTile() }
     private fun scheduleTile() {
         main.removeCallbacks(tileRunnable)
-        if (mode == Mode.VECTOR) main.postDelayed(tileRunnable, 220)
+        if (vectorView()) main.postDelayed(tileRunnable, 220)
     }
 
     /** 확대했을 때 보이는 영역만 화면 해상도로 다시 그린다. */
@@ -315,10 +344,11 @@ class PageView(ctx: Context) : View(ctx) {
         val token = loadToken
         val w = width; val h = height
         val pw = pageW
+        val idx = if (mode == Mode.VECTOR) 0 else srcIndex
         bg {
             val r = renderer ?: return@bg
             try {
-                r.openPage(0).use { pg ->
+                r.openPage(idx.coerceIn(0, r.pageCount - 1)).use { pg ->
                     val k = pw / pg.width  // PDF 포인트 → 쪽 좌표
                     val t = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     t.eraseColor(Color.TRANSPARENT)
@@ -353,6 +383,8 @@ class PageView(ctx: Context) : View(ctx) {
 
     private val gestureDet = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDoubleTap(e: MotionEvent): Boolean {
+            // 고르기 도구에서는 톡톡 눌러 고르는 일이 잦다: 두 번 톡으로 쪽 전체 보기로 바뀌지 않게
+            if (tool == TOOL_SELECT) return false
             if (scale() > fitScale() * 1.3f) fit() else {
                 m.postScale(2.2f, 2.2f, e.x, e.y); afterMove()
             }
@@ -580,7 +612,7 @@ class PageView(ctx: Context) : View(ctx) {
                         erasing = false
                         val before = eraseBefore
                         eraseBefore = null
-                        if (before != null && before.size != strokes.size) pushUndo(before)
+                        if (before != null && (before.size != strokes.size || before.indices.any { before[it] !== strokes[it] })) pushUndo(before)
                     }
                     moving -> {
                         moving = false
@@ -665,9 +697,17 @@ class PageView(ctx: Context) : View(ctx) {
         val p = toPage(x, y)
         eraserAt = p
         val r = ERASER_PX / scale()
-        val it = strokes.iterator()
         var changed = false
-        while (it.hasNext()) if (Ink.hits(it.next(), p[0], p[1], r)) { it.remove(); changed = true }
+        if (partialErase) {
+            val next = mutableListOf<Stroke>()
+            for (s in strokes) {
+                if (Ink.hits(s, p[0], p[1], r)) { next += splitStroke(s, p[0], p[1], r); changed = true } else next += s
+            }
+            if (changed) { strokes.clear(); strokes.addAll(next) }
+        } else {
+            val it = strokes.iterator()
+            while (it.hasNext()) if (Ink.hits(it.next(), p[0], p[1], r)) { it.remove(); changed = true }
+        }
         if (changed) callback?.onInkChanged()
         invalidate()
     }
@@ -793,6 +833,7 @@ class PageView(ctx: Context) : View(ctx) {
         c.save()
         c.concat(m)
         c.clipRect(page)
+        if (paper.isNotEmpty() && paper != "plain") drawPaper(c)
         if (marks.isNotEmpty()) {
             selPaint.strokeWidth = 2f / scale()
             for (r0 in marks) {
@@ -833,7 +874,75 @@ class PageView(ctx: Context) : View(ctx) {
         c.restore()
     }
 
+    private val paperLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val paperDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFA9B6C6.toInt() }
+
+    /** 노트 속지(Store.paperSvg와 같은 무늬) */
+    private fun drawPaper(c: Canvas) {
+        val s = Store.PAPER_STEP
+        when (paper) {
+            "lined" -> {
+                paperLine.color = 0xFFB9C7D8.toInt(); paperLine.strokeWidth = 2f
+                var y = s * 3; while (y < viewH - s) { c.drawLine(s * 1.5f, y, viewW - s * 1.5f, y, paperLine); y += s }
+            }
+            "grid" -> {
+                paperLine.color = 0xFFD5DEE9.toInt(); paperLine.strokeWidth = 1.5f
+                var y = s; while (y < viewH) { c.drawLine(0f, y, viewW, y, paperLine); y += s }
+                var x = s; while (x < viewW) { c.drawLine(x, 0f, x, viewH, paperLine); x += s }
+            }
+            "dot" -> {
+                var y = s; while (y < viewH) { var x = s; while (x < viewW) { c.drawCircle(x, y, 2.6f, paperDot); x += s }; y += s }
+            }
+        }
+    }
+
+    // ───────────── 부분 지우개·복사·붙여넣기 ─────────────
+
+    /** true: 지우개가 닿은 부분만 지운다(획을 나눔). false: 닿은 획을 통째로 지운다 */
+    var partialErase = false
+
+    /** 획에서 (x, y) 반지름 r 안의 점을 빼고 남은 조각들 */
+    private fun splitStroke(s: Stroke, x: Float, y: Float, r: Float): List<Stroke> {
+        val out = mutableListOf<Stroke>()
+        val n = s.n
+        var start = -1
+        val rr = r + s.width / 2
+        fun flush(end: Int) {
+            if (start >= 0 && end > start) out += Stroke(s.tool, s.color, s.width, s.pts.copyOfRange(3 * start, 3 * end), s.alpha)
+            start = -1
+        }
+        for (i in 0 until n) {
+            val inside = hypot(s.pts[3 * i] - x, s.pts[3 * i + 1] - y) <= rr
+            if (inside) flush(i) else if (start < 0) start = i
+        }
+        flush(n)
+        return out
+    }
+
+    fun copySelection(): Int {
+        if (selection.isEmpty()) return 0
+        clipboard = selection.sorted().mapNotNull { strokes.getOrNull(it) }
+        return clipboard.size
+    }
+
+    fun canPaste() = clipboard.isNotEmpty()
+
+    /** 복사한 필기를 이 쪽에 붙인다(같은 쪽이면 조금 비켜서). 붙인 것을 골라 둔다. */
+    fun paste() {
+        if (clipboard.isEmpty()) return
+        val before = strokes.toList()
+        val start = strokes.size
+        val same = clipboard.any { c -> strokes.any { it.pts.contentEquals(c.pts) } }
+        for (s in clipboard) strokes.add(if (same) s.moved(30f, 30f) else s)
+        selection = (start until strokes.size).toSet()
+        pushUndo(before)
+        callback?.onSelectionChanged(selection.size)
+        invalidate()
+    }
+
     companion object {
+        /** 쪽·묶음을 넘어 붙일 수 있게 앱 안에서 하나 */
+        var clipboard: List<Stroke> = emptyList()
         const val TOOL_PEN = 0
         const val TOOL_HL = 1
         const val TOOL_ERASER = 2
