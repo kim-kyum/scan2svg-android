@@ -40,7 +40,7 @@ class LibraryActivity : Activity(), Engine.Listener {
             setPadding(p, p, p, 0)
         }
         val head = Ui.row(this)
-        head.addView(Ui.text(this, "문서함", 26f, bold = true), Ui.lp(0, -2, 1f))
+        head.addView(Ui.text(this, "문서함", 26f).apply { typeface = Ui.SERIF_BOLD }, Ui.lp(0, -2, 1f))
         head.addView(Ui.icon(this, R.drawable.ic_font_download, "글꼴 추가(.ttf .otf)") { pickFonts() })
         head.addView(Ui.icon(this, R.drawable.ic_settings, "설정") { SettingsDialog.show(this) })
         root.addView(head)
@@ -61,7 +61,7 @@ class LibraryActivity : Activity(), Engine.Listener {
 
         // 고르기 막대: 문서를 꾹 누르면 고르기가 시작되고, 고른 개수에 따라 할 수 있는 일이 바뀐다
         selBar = Ui.row(this).apply {
-            background = Ui.round(Ui.SURFACE2, Ui.dp(context, 12f))
+            background = Ui.round(Ui.SURFACE2, Ui.dp(context, 12f), Ui.LINE, Ui.dpi(context, 1))
             setPadding(Ui.dpi(context, 6), Ui.dpi(context, 4), Ui.dpi(context, 6), Ui.dpi(context, 4))
             visibility = View.GONE
         }
@@ -267,7 +267,7 @@ class LibraryActivity : Activity(), Engine.Listener {
         override fun getView(p: Int, convert: View?, parent: ViewGroup): View {
             val ctx = this@LibraryActivity
             val row = (convert as? LinearLayout) ?: Ui.row(ctx).apply {
-                background = Ui.round(Ui.SURFACE, Ui.dp(ctx, 14f))
+                background = Ui.round(Ui.SURFACE, Ui.dp(ctx, 14f), Ui.LINE, Ui.dpi(ctx, 1))
                 val pd = Ui.dpi(ctx, 10)
                 setPadding(pd, pd, pd, pd)
                 addView(ImageView(ctx).apply {
@@ -289,7 +289,7 @@ class LibraryActivity : Activity(), Engine.Listener {
             val on = d.id in selected
             row.background = if (on) android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = Ui.dp(ctx, 14f); setColor(Ui.SURFACE2); setStroke(Ui.dpi(ctx, 3), Ui.ACCENT)
-            } else Ui.round(Ui.SURFACE, Ui.dp(ctx, 14f))
+            } else Ui.round(Ui.SURFACE, Ui.dp(ctx, 14f), Ui.LINE, Ui.dpi(ctx, 1))
             val img = row.getChildAt(0) as ImageView
             val texts = row.getChildAt(1) as LinearLayout
             (texts.getChildAt(0) as TextView).text = d.title

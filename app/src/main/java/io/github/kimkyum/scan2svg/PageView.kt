@@ -816,7 +816,7 @@ class PageView(ctx: Context) : View(ctx) {
     // ───────────── 그리기 ─────────────
 
     override fun onDraw(c: Canvas) {
-        c.drawColor(0xFF2B2B30.toInt())
+        c.drawColor(0xFFD9CEB8.toInt())   // 쪽 둘레: 책상 같은 진한 베이지(Ui 색과 맞춤)
         val page = RectF(0f, 0f, viewW, viewH)
         val vr = RectF(page)
         m.mapRect(vr)

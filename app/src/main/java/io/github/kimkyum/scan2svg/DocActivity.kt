@@ -184,7 +184,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         frame.addView(pageView, FrameLayout.LayoutParams(-1, -1))
         editor = Editor(this, pageView, editBar) { msg -> busyMsg = msg; updateStatus(); updateUndo() }
         statusBox = Ui.col(ctx).apply {
-            background = Ui.round(0xCC000000.toInt(), Ui.dp(ctx, 12f))
+            background = Ui.round(0xF2F4EDDF.toInt(), Ui.dp(ctx, 12f), Ui.LINE, Ui.dpi(ctx, 1))
             setPadding(Ui.dpi(ctx, 12), Ui.dpi(ctx, 6), Ui.dpi(ctx, 12), Ui.dpi(ctx, 6))
         }
         status = Ui.text(ctx, "", 13f)
@@ -481,7 +481,7 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
     }
 
     private fun sep() = View(this).apply {
-        setBackgroundColor(0x33FFFFFF)
+        setBackgroundColor(Ui.LINE)
         layoutParams = LinearLayout.LayoutParams(Ui.dpi(context, 1), Ui.dpi(context, 26)).apply {
             marginStart = Ui.dpi(context, 6); marginEnd = Ui.dpi(context, 8)
         }

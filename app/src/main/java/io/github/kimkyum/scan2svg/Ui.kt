@@ -24,14 +24,20 @@ import java.io.File
 
 /** 화면을 코드로 짜기 위한 작은 도구들(색, 단추, 공유). */
 object Ui {
-    const val BG = 0xFF141218.toInt()
-    const val SURFACE = 0xFF211F26.toInt()
-    const val SURFACE2 = 0xFF2B2930.toInt()
-    const val ON = 0xFFE6E0E9.toInt()
-    const val DIM = 0xFFB0A8B9.toInt()
-    const val ACCENT = 0xFFD0BCFF.toInt()
-    const val ON_ACCENT = 0xFF381E72.toInt()
-    const val DANGER = 0xFFF2B8B5.toInt()
+    // 앱 아이콘(dev/make_icon.py)과 같은 색: 연한 베이지 종이 + 진한 세피아 잉크 + 바랜 황동. 거의 한 가지 색으로.
+    const val BG = 0xFFEDE5D3.toInt()        // 바탕(종이색 베이지)
+    const val SURFACE = 0xFFE4D9C3.toInt()   // 윗줄·쪽 띠
+    const val SURFACE2 = 0xFFD9CCB1.toInt()  // 단추·칸
+    const val ON = 0xFF3B3024.toInt()        // 글자·아이콘(세피아 잉크)
+    const val DIM = 0xFF7A6A55.toInt()       // 흐린 글자
+    const val ACCENT = 0xFF3A2F27.toInt()    // 켜진 것(만년필 몸통의 진한 갈색)
+    const val ON_ACCENT = 0xFFF7F1E3.toInt() // 켜진 것 위의 글자(상아색)
+    const val DANGER = 0xFF8E3B2E.toInt()
+    const val LINE = 0xFFB4A283.toInt()      // 테두리(가는 갈색 선)
+    const val BRASS = 0xFFB89E6A.toInt()     // 진행 막대 등 금속 빛
+
+    /** 제목에 쓰는 바탕체(명조) 느낌 글꼴 */
+    val SERIF_BOLD: Typeface get() = Typeface.create(Typeface.SERIF, Typeface.BOLD)
 
     fun dp(ctx: Context, v: Float) = v * ctx.resources.displayMetrics.density
     fun dpi(ctx: Context, v: Int) = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
@@ -59,7 +65,7 @@ object Ui {
             1 -> SURFACE2 to ON
             else -> Color.TRANSPARENT to ACCENT
         }
-        background = round(bg, r, DIM, if (kind == 2) dpi(ctx, 1) else 0)
+        background = round(bg, r, if (kind == 0) ACCENT else LINE, dpi(ctx, 1))
         setTextColor(fg)
         val ph = dpi(ctx, 16); val pv = dpi(ctx, 9)
         setPadding(ph, pv, ph, pv)
@@ -76,7 +82,7 @@ object Ui {
     fun setActive(b: View, on: Boolean) {
         val ctx = b.context
         (b as? Button)?.let {
-            it.background = round(if (on) ACCENT else SURFACE2, dp(ctx, 18f))
+            it.background = round(if (on) ACCENT else SURFACE2, dp(ctx, 18f), if (on) ACCENT else LINE, dpi(ctx, 1))
             it.setTextColor(if (on) ON_ACCENT else ON)
         }
         (b as? ImageButton)?.let {
@@ -116,7 +122,7 @@ object Ui {
     fun setTileOn(t: LinearLayout, on: Boolean) {
         val ctx = t.context
         t.isSelected = on
-        t.background = round(if (on) ACCENT else SURFACE2, dp(ctx, 14f))
+        t.background = round(if (on) ACCENT else SURFACE2, dp(ctx, 14f), if (on) ACCENT else LINE, dpi(ctx, 1))
         (t.getChildAt(0) as? ImageView)?.imageTintList = ColorStateList.valueOf(if (on) ON_ACCENT else ON)
         (t.getChildAt(1) as? TextView)?.setTextColor(if (on) ON_ACCENT else ON)
     }
@@ -125,7 +131,7 @@ object Ui {
     fun popup(anchor: View, content: View): PopupWindow {
         val ctx = anchor.context
         val box = LinearLayout(ctx).apply {
-            background = round(SURFACE2, dp(ctx, 16f), 0x33FFFFFF, dpi(ctx, 1))
+            background = round(BG, dp(ctx, 16f), LINE, dpi(ctx, 1))
             val p = dpi(ctx, 10)
             setPadding(p, p, p, p)
             addView(content)
@@ -142,7 +148,7 @@ object Ui {
         val d = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(color)
-            setStroke(dpi(ctx, if (selected) 3 else 1), if (selected) ACCENT else 0x55FFFFFF)
+            setStroke(dpi(ctx, if (selected) 3 else 1), if (selected) ACCENT else LINE)
         }
         background = d
         contentDescription = String.format("#%06X", color and 0xFFFFFF)
@@ -179,7 +185,7 @@ object Ui {
                 setMargins(dpi(a, 4), dpi(a, 4), dpi(a, 4), dpi(a, 4))
             })
         }
-        dlg = AlertDialog.Builder(a, android.R.style.Theme_Material_Dialog).setTitle(title)
+        dlg = AlertDialog.Builder(a, R.style.Scanote_Dialog).setTitle(title)
             .setView(android.widget.ScrollView(a).apply { addView(grid) }).show()
     }
 

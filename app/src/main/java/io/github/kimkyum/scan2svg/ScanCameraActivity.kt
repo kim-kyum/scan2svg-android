@@ -62,8 +62,8 @@ class ScanCameraActivity : ComponentActivity() {
         root.addView(preview, FrameLayout.LayoutParams(-1, -1))
         overlay = QuadOverlay(this)
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        hint = Ui.text(this, "종이를 화면에 맞춰 주세요", 17f, Color.WHITE, bold = true).apply {
-            background = Ui.round(0x99000000.toInt(), Ui.dp(context, 18f))
+        hint = Ui.text(this, "종이를 화면에 맞춰 주세요", 17f, Ui.ON_ACCENT, bold = true).apply {
+            background = Ui.round(0xB32A221B.toInt(), Ui.dp(context, 18f), Ui.BRASS, Ui.dpi(context, 1))
             setPadding(Ui.dpi(context, 16), Ui.dpi(context, 8), Ui.dpi(context, 16), Ui.dpi(context, 8))
         }
         root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = Ui.dpi(this@ScanCameraActivity, 24) })
@@ -71,10 +71,10 @@ class ScanCameraActivity : ComponentActivity() {
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0x88000000.toInt())
+            setBackgroundColor(0xA62A221B.toInt())
             setPadding(Ui.dpi(context, 16), Ui.dpi(context, 12), Ui.dpi(context, 16), Ui.dpi(context, 20))
         }
-        autoBtn = Ui.text(this, "", 15f, Color.WHITE, bold = true).apply {
+        autoBtn = Ui.text(this, "", 15f, Ui.ON_ACCENT, bold = true).apply {
             setPadding(Ui.dpi(context, 12), Ui.dpi(context, 10), Ui.dpi(context, 12), Ui.dpi(context, 10))
             setOnClickListener { auto = !auto; getPreferences(MODE_PRIVATE).edit().putBoolean("auto", auto).apply(); showAuto() }
         }
@@ -82,13 +82,13 @@ class ScanCameraActivity : ComponentActivity() {
         bottom.addView(autoBtn, LinearLayout.LayoutParams(0, -2, 1f))
         val shutter = View(this).apply {
             background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Color.WHITE); setStroke(Ui.dpi(context, 5), 0xFF888888.toInt())
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Ui.ON_ACCENT); setStroke(Ui.dpi(context, 5), Ui.BRASS)
             }
             contentDescription = "찍기"
             setOnClickListener { shoot() }
         }
         bottom.addView(shutter, LinearLayout.LayoutParams(Ui.dpi(this, 72), Ui.dpi(this, 72)))
-        countView = Ui.text(this, "", 15f, Color.WHITE, bold = true).apply {
+        countView = Ui.text(this, "", 15f, Ui.ON_ACCENT, bold = true).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             setPadding(Ui.dpi(context, 12), Ui.dpi(context, 10), Ui.dpi(context, 12), Ui.dpi(context, 10))
             setOnClickListener { finishWithShots() }
@@ -398,7 +398,7 @@ class ScanCameraActivity : ComponentActivity() {
             val p = Path().apply {
                 moveTo(q[0], q[1]); lineTo(q[2], q[3]); lineTo(q[4], q[5]); lineTo(q[6], q[7]); close()
             }
-            val col = if (steady) 0xFF2ECC71.toInt() else 0xFF4DABF7.toInt()
+            val col = if (steady) 0xFFE0B84A.toInt() else 0xFFF1E8D6.toInt()   // 멈추면 황금색, 찾는 중엔 상아색
             fill.color = (col and 0x00FFFFFF) or 0x33000000
             c.drawPath(p, fill)
             line.color = col
