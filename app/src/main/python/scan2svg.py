@@ -336,18 +336,443 @@ def rectify(img, quad, max_side=2400):
                                borderMode=cv2.BORDER_REPLICATE), page_mm
 
 
+# ── 내용으로 펴기: 용지 테두리가 사진 밖으로 나갔거나 잘못 잡혔을 때 ─────────────────────────────
+# 글자 줄과 인쇄된 긴 선(상자 테두리, 단 나눔 선)은 원래 가로·세로이므로, 사진에서 그것들이 모이는 점(소실점)
+# 두 개를 찾으면 원근과 기울기를 되돌릴 수 있다. 용지 네 꼭짓점이 없어도 된다.
+def _ink_segments(img, side=1200, tracks=False):
+    """글자 줄·긴 선의 방향 조각. 돌려주는 값: (조각 배열 [x1,y1,x2,y2,무게,직선인가] (원본 좌표), 잉크 그림, 축소 비율).
+    tracks=True면 대신 (가로 줄 점 목록들, 세로 선 점 목록들)을 돌려준다 — 휜 종이 펴기(dewarp)에 쓴다."""
+    h, w = img.shape[:2]
+    k = min(1.0, side / max(h, w))
+    g = cv2.cvtColor(cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else img, cv2.COLOR_BGR2GRAY)
+    sh, sw = g.shape
+    # 바탕(종이·그늘)을 크게 닫아서 구하고, 그보다 어두운 곳을 잉크로 본다
+    bg = cv2.morphologyEx(g, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    dark = cv2.subtract(bg, g)
+    ink = (dark > max(18, int(np.percentile(dark, 99) * 0.25))).astype(np.uint8)
+    # 종이 위인지: 바탕 밝기가 종이 밝기에 가까운 곳만(바닥 무늬·책상 모서리 같은 선을 빼려고)
+    paper = float(np.percentile(bg, 95))
+    on_paper = cv2.erode((bg > 0.8 * paper).astype(np.uint8), np.ones((9, 9), np.uint8))
+
+    def paper_frac(x1, y1, x2, y2):
+        t = np.linspace(0, 1, 9)
+        xs = np.clip((x1 + t * (x2 - x1)).astype(int), 0, sw - 1)
+        ys = np.clip((y1 + t * (y2 - y1)).astype(int), 0, sh - 1)
+        return on_paper[ys, xs].mean()
+
+    segs = []
+    htr, vtr = [], []
+    # 1) 긴 직선(상자·표·단 나눔 선)
+    hl = cv2.HoughLinesP(ink * 255, 1, np.pi / 360, threshold=60, minLineLength=int(0.07 * max(sh, sw)), maxLineGap=3)
+    if hl is not None:
+        for x1, y1, x2, y2 in hl.reshape(-1, 4).astype(np.float32):
+            if paper_frac(x1, y1, x2, y2) >= 0.7:
+                segs.append((x1, y1, x2, y2, math.hypot(x2 - x1, y2 - y1), 1.0))  # 끝 열: 1=인쇄된 직선, 0=글자 줄
+                if tracks:
+                    a = abs(math.degrees(math.atan2(y2 - y1, x2 - x1))) % 180
+                    t_ = np.linspace(0, 1, 6)[:, None]
+                    pts_ = np.array([x1, y1]) + t_ * np.array([x2 - x1, y2 - y1])
+                    if a < 15 or a > 165:
+                        htr.append(pts_ / k)
+                    elif 75 < a < 105:
+                        vtr.append(pts_ / k)
+    # 2) 글자 줄: 가로로 이어 붙인 덩어리의 긴 축
+    xh = max(3, int(0.006 * max(sh, sw)))  # 대략 글자 사이 틈
+    blob = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (3 * xh, 1)))
+    blob = cv2.morphologyEx(blob, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(blob, 8)
+    for i in range(1, n):
+        x, y, bw, bh, area = st[i]
+        if bw < 0.05 * sw or bh > 0.05 * max(sh, sw) or bw < 6 * bh:
+            continue
+        ys, xs = np.nonzero(lab[y:y + bh, x:x + bw] == i)
+        if len(xs) < 50:
+            continue
+        pts = np.stack([xs + x, ys + y], 1).astype(np.float32)
+        vx, vy, x0, y0 = cv2.fitLine(pts, cv2.DIST_L2, 0, 0.01, 0.01).ravel()
+        t = (pts - [x0, y0]) @ np.array([vx, vy], np.float32)
+        if paper_frac(x0 + t.min() * vx, y0 + t.min() * vy, x0 + t.max() * vx, y0 + t.max() * vy) < 0.7:
+            continue
+        if tracks:
+            # 줄을 짧은 토막으로 나눠 토막마다 가운데 높이(휘어짐을 따라가게)
+            cwid = max(10, int(0.02 * sw))
+            xs_, ys_ = xs + x, ys + y
+            tp = []
+            for c0 in range(int(xs_.min()), int(xs_.max()) + 1, cwid):
+                sel = (xs_ >= c0) & (xs_ < c0 + cwid)
+                if sel.sum() >= 8:
+                    tp.append((c0 + cwid / 2, float(np.median(ys_[sel]))))
+            if len(tp) >= 3:
+                htr.append(np.array(tp, np.float64) / k)
+        segs.append((x0 + t.min() * vx, y0 + t.min() * vy, x0 + t.max() * vx, y0 + t.max() * vy, 0.7 * (t.max() - t.min()), 0.0))
+    if tracks:
+        return htr, vtr
+    if not segs:
+        return np.zeros((0, 6), np.float32), ink, k
+    S = np.array(segs, np.float32)
+    S[:, :4] /= k
+    return S, ink, k
+
+
+def _vp_fit(S, ref_ang, tol=20.0, iters=300, inl_deg=1.0, rng=None, min_dist=1.2):
+    """방향이 ref_ang(도) ±tol 인 조각들이 모이는 소실점(동차 좌표, 이미 정규화된 좌표계). 못 찾으면 (None, 0, 무게합)."""
+    if len(S) == 0:
+        return None, 0.0, 0.0
+    d = S[:, 2:4] - S[:, 0:2]
+    ang = np.degrees(np.arctan2(d[:, 1], d[:, 0]))
+    dif = (ang - ref_ang + 90) % 180 - 90
+    S = S[np.abs(dif) < tol]
+    if len(S) < 3:
+        return None, 0.0, float(S[:, 4].sum()) if len(S) else 0.0
+    p1 = np.c_[S[:, 0:2], np.ones(len(S))]
+    p2 = np.c_[S[:, 2:4], np.ones(len(S))]
+    Ls = np.cross(p1, p2)
+    Ls /= np.linalg.norm(Ls[:, :2], axis=1, keepdims=True) + 1e-12
+    mid = (S[:, 0:2] + S[:, 2:4]) / 2
+    dirs = S[:, 2:4] - S[:, 0:2]
+    dirs /= np.linalg.norm(dirs, axis=1, keepdims=True) + 1e-12
+    wts = S[:, 4].astype(np.float64)
+
+    def angerr(v):
+        # 조각 방향과 '조각 가운데→소실점' 방향 사이 각(도)
+        if abs(v[2]) < 1e-9:
+            to = np.broadcast_to(v[:2], mid.shape)
+        else:
+            to = v[:2] / v[2] - mid
+        to = to / (np.linalg.norm(to, axis=1, keepdims=True) + 1e-12)
+        c = np.abs(np.sum(to * dirs, 1)).clip(0, 1)
+        return np.degrees(np.arccos(c))
+
+    rng = rng or np.random.default_rng(1)
+    best, best_w = None, -1.0
+    pr = wts / wts.sum()
+    for _ in range(iters):
+        i, j = rng.choice(len(S), 2, replace=False, p=pr)
+        v = np.cross(Ls[i], Ls[j])
+        if not np.all(np.isfinite(v)) or np.linalg.norm(v) < 1e-12:
+            continue
+        v = v / np.linalg.norm(v)
+        if abs(v[2]) > 1e-9 and np.linalg.norm(v[:2] / v[2]) < min_dist:
+            continue  # 사진 가까이에 모이는 점은 문서 사진에서 나오기 어렵다(잘못 짝지은 것)
+        wsum = wts[angerr(v) < inl_deg].sum()
+        if wsum > best_w:
+            best, best_w = v, wsum
+    if best is None:
+        return None, 0.0, float(wts.sum())
+    v = best
+    for _ in range(3):  # 받아들인 조각으로 다시 맞춤(가중 최소제곱)
+        inl = angerr(v) < inl_deg
+        if inl.sum() < 3:
+            break
+        A = Ls[inl] * np.sqrt(wts[inl])[:, None]
+        v2 = np.linalg.svd(A)[2][-1]
+        if abs(v2[2]) > 1e-9 and np.linalg.norm(v2[:2] / v2[2]) < min_dist:
+            break
+        v = v2
+    return v, float(wts[angerr(v) < inl_deg].sum()), float(wts.sum())
+
+
+def content_vps(img):
+    """글자 줄·긴 선으로 가로·세로 소실점을 구한다. 돌려주는 값: dict 또는 None(근거가 부족함).
+    좌표는 (x - cx) / s 로 정규화된 것(cx = 사진 가운데, s = 긴 변)."""
+    S, ink, k = _ink_segments(img)
+    h, w = img.shape[:2]
+    if len(S) < 8:
+        return None
+    s = float(max(h, w))
+    N = S.copy()
+    N[:, [0, 2]] = (N[:, [0, 2]] - w / 2) / s
+    N[:, [1, 3]] = (N[:, [1, 3]] - h / 2) / s
+    N[:, 4] /= s * k  # 무게도 정규화(축소 그림 기준 길이 → 긴 변 비율)
+    # 가로 방향의 대표 각: 가장 무거운 각(±45도 안)
+    d = N[:, 2:4] - N[:, 0:2]
+    ang = np.degrees(np.arctan2(d[:, 1], d[:, 0]))
+    a = (ang + 90) % 180 - 90
+    hist, edges_ = np.histogram(a, bins=90, range=(-45, 45), weights=N[:, 4])
+    href = float(edges_[hist.argmax()] + 1.0)
+    vh, wh, _ = _vp_fit(N, href)
+    if vh is None or wh < 1.5:  # 가로 근거가 긴 변의 1.5배 길이는 되어야
+        return None
+    vv, wv, _ = _vp_fit(N, href + 90)
+    if vv is None or wv < 0.5:
+        vv = None  # 세로 근거가 약하면 가로에 수직(무한원점)이라고 본다
+    return dict(vh=vh, vv=vv, wh=wh, wv=wv, s=s, cx=w / 2, cy=h / 2, segs=N)
+
+
+def _content_H(vp):
+    """정규화 좌표에서, 두 소실점을 무한원점(가로=(1,0), 세로=(0,1))으로 보내고 가운데 둘레의 크기는 지키는 3×3 행렬."""
+    vh = vp["vh"] / np.linalg.norm(vp["vh"])
+    if vp["vv"] is not None:
+        vv = vp["vv"] / np.linalg.norm(vp["vv"])
+    else:
+        dh = vh[:2] if abs(vh[2]) < 1e-9 else vh[:2] / vh[2]  # 가운데→가로 소실점 방향
+        vv = np.array([-dh[1], dh[0], 0.0])
+    line = np.cross(vh, vv)
+    if abs(line[2]) < 1e-9:
+        return None
+    line = line / line[2]
+    Hp = np.array([[1, 0, 0], [0, 1, 0], [line[0], line[1], 1.0]])
+    dh = (Hp @ vh)[:2]
+    dv = (Hp @ vv)[:2]
+    if np.linalg.norm(dh) < 1e-12 or np.linalg.norm(dv) < 1e-12:
+        return None
+    dh, dv = dh / np.linalg.norm(dh), dv / np.linalg.norm(dv)
+    if dh[0] < 0:
+        dh = -dh
+    if dv[1] < 0:
+        dv = -dv
+    C = np.c_[dh, dv]
+    if abs(np.linalg.det(C)) < 0.5:  # 가로·세로가 60도보다 덜 벌어짐 — 믿기 어려움
+        return None
+    A = np.eye(3)
+    A[:2, :2] = np.linalg.inv(C)
+    return A @ Hp
+
+
+def _H_full(vp):
+    """원본 픽셀 좌표 → 편 좌표(가운데 기준, 원본 크기 단위) 행렬. 못 만들면 None."""
+    Hn = _content_H(vp)
+    if Hn is None:
+        return None
+    s, cx, cy = vp["s"], vp["cx"], vp["cy"]
+    Nm = np.array([[1 / s, 0, -cx / s], [0, 1 / s, -cy / s], [0, 0, 1]])
+    return np.linalg.inv(np.diag([1 / s, 1 / s, 1.0])) @ Hn @ Nm
+
+
+def _warp_pts(H, pts):
+    p = np.c_[np.asarray(pts, np.float64), np.ones(len(pts))] @ H.T
+    return p[:, :2] / p[:, 2:3], p[:, 2]
+
+
+def quad_agrees(quad, vp, img_shape, tol_deg=2.5):
+    """용지 사각형의 네 변이 글자·선의 방향(소실점)과 맞는지. 사진 가장자리에 붙은 변(용지가 화면을 넘침)이 있으면 False."""
+    h, w = img_shape[:2]
+    s, cx, cy = vp["s"], vp["cx"], vp["cy"]
+    q = (np.asarray(quad, np.float64) - [cx, cy]) / s
+    m = 0.012 * max(h, w)
+    for i in range(4):
+        a, b = np.asarray(quad[i], np.float64), np.asarray(quad[(i + 1) % 4], np.float64)
+        mid = (a + b) / 2
+        horiz_edge = i in (0, 2)
+        # 사진 가장자리에 붙은 변
+        if horiz_edge and (mid[1] < m or mid[1] > h - m):
+            return False
+        if not horiz_edge and (mid[0] < m or mid[0] > w - m):
+            return False
+        v = vp["vh"] if horiz_edge else vp["vv"]
+        if v is None:
+            continue
+        qa, qb = q[i], q[(i + 1) % 4]
+        dq = (qb - qa) / (np.linalg.norm(qb - qa) + 1e-12)
+        qm = (qa + qb) / 2
+        to = v[:2] if abs(v[2]) < 1e-9 else v[:2] / v[2] - qm
+        to = to / (np.linalg.norm(to) + 1e-12)
+        if math.degrees(math.acos(min(1.0, abs(float(dq @ to))))) > tol_deg:
+            return False
+    return True
+
+
+def rectify_by_content(img, vp, max_side=2400):
+    """소실점으로 편다. 자를 범위는 방향이 맞는 글자 줄·선이 있는 곳(+여백). 돌려주는 값: 편 그림 또는 None."""
+    H = _H_full(vp)
+    if H is None:
+        return None
+    h, w = img.shape[:2]
+    corners = np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float64)
+    cw, wz = _warp_pts(H, corners)
+    if np.any(wz <= 0):  # 사진 안에 소실선이 지나감 — 너무 심한 원근(잘못 찾은 것)
+        return None
+    # 내용 범위: 두 소실점 중 하나에 맞는 조각들의 끝점
+    N = vp["segs"]
+    s, cx, cy = vp["s"], vp["cx"], vp["cy"]
+    P = np.r_[N[:, 0:2], N[:, 2:4]] * s + [cx, cy]
+    inl = np.zeros(len(N), bool)
+    for v in (vp["vh"], vp["vv"]):
+        if v is None:
+            continue
+        mid = (N[:, 0:2] + N[:, 2:4]) / 2
+        dirs = N[:, 2:4] - N[:, 0:2]
+        dirs = dirs / (np.linalg.norm(dirs, axis=1, keepdims=True) + 1e-12)
+        to = np.broadcast_to(v[:2], mid.shape) if abs(v[2]) < 1e-9 else v[:2] / v[2] - mid
+        to = to / (np.linalg.norm(to, axis=1, keepdims=True) + 1e-12)
+        inl |= np.degrees(np.arccos(np.abs(np.sum(to * dirs, 1)).clip(0, 1))) < 1.5
+    if inl.sum() < 6:
+        return None
+    Pw, _ = _warp_pts(H, P[np.r_[inl, inl]])
+    x0, y0 = Pw.min(0)
+    x1, y1 = Pw.max(0)
+    mgn = 0.05 * max(x1 - x0, y1 - y0)
+    # 원본 사진이 덮는 범위 밖으로는 나가지 않게(기울어 생기는 작은 쐐기는 종이색으로 채운다)
+    cxw, cyw = cw[:, 0], cw[:, 1]
+    x0 = max(x0 - mgn, cxw[[0, 3]].min())
+    x1 = min(x1 + mgn, cxw[[1, 2]].max())
+    y0 = max(y0 - mgn, cyw[[0, 1]].min())
+    y1 = min(y1 + mgn, cyw[[2, 3]].max())
+    if x1 - x0 < 0.3 * w or y1 - y0 < 0.3 * h:
+        return None
+    sc = min(1.0, max_side / max(x1 - x0, y1 - y0))
+    W, Ht = int(round((x1 - x0) * sc)), int(round((y1 - y0) * sc))
+    T = np.array([[sc, 0, -x0 * sc], [0, sc, -y0 * sc], [0, 0, 1]])
+    M = T @ H
+    sm = cv2.resize(img, (200, int(200 * h / w)), interpolation=cv2.INTER_AREA).reshape(-1, 3)
+    gs = sm.mean(1)
+    paper = np.median(sm[gs >= np.percentile(gs, 80)], 0)
+    return cv2.warpPerspective(img, M, (W, Ht), flags=cv2.INTER_AREA if sc < 0.9 else cv2.INTER_CUBIC,
+                               borderMode=cv2.BORDER_CONSTANT, borderValue=tuple(float(c) for c in paper))
+
+
+def axis_dev(page):
+    """인쇄된 긴 직선들이 가로·세로에서 벗어난 정도(도, 길이 가중 평균). 직선이 적으면 None.
+    보정이 실제로 도움이 됐는지 가리는 데 쓴다(글자 줄은 들쭉날쭉해서 빼고 직선만 본다)."""
+    S = _ink_segments(page)[0]
+    if len(S) == 0:
+        return None
+    S = S[S[:, 5] > 0.5]
+    if len(S) < 4:
+        return None
+    a = np.degrees(np.arctan2(S[:, 3] - S[:, 1], S[:, 2] - S[:, 0]))
+    dev = np.abs((a + 45) % 90 - 45)
+    keep = dev < 10
+    if keep.sum() < 4:
+        return None
+    return float(np.average(dev[keep], weights=S[keep, 4]))
+
+
+def straighten(page, max_tilt=4.0):
+    """이미 편 쪽에 남은 작은 기울기·원근(대개 0.2~3도)을 글자 줄·선으로 마저 바로잡는다. 크기는 그대로.
+    상자·선이 정확히 가로·세로여야 도형으로 알아보기 쉬워서 한다. 근거가 약하거나 기울기가 크면 그대로 둔다."""
+    vp = content_vps(page)
+    if vp is None:
+        return page, 0.0
+    H = _H_full(vp)
+    if H is None:
+        return page, 0.0
+    h, w = page.shape[:2]
+    corners = np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float64)
+    cw, wz = _warp_pts(H, corners)
+    if np.any(wz <= 0):
+        return page, 0.0
+    # 네 모서리가 얼마나 움직이는지로 '작은 보정'인지 본다(가운데는 제자리)
+    cw = cw + [w / 2, h / 2]
+    move = np.linalg.norm(cw - corners, axis=1).max()
+    tilt = math.degrees(math.atan2(move, max(w, h) / 2))
+    if tilt < 0.25 or tilt > max_tilt:
+        return page, 0.0
+    T = np.array([[1, 0, w / 2], [0, 1, h / 2], [0, 0, 1]])
+    out = cv2.warpPerspective(page, T @ H, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    return out, tilt
+
+
+# 휜 종이: 가로 줄은 곧고 가로로, 세로 선은 곧고 세로로 되게 하는 부드러운 변위(3차 다항식)를 최소제곱으로 맞춘다.
+#   y' = y + P(x, y),  x' = x + Q(x, y)   (P에는 y만의 항, Q에는 x만의 항이 없다 — 그런 항은 줄을 곧게 하는 데 상관없음)
+_DW_P = ((1, 0), (2, 0), (1, 1), (3, 0), (2, 1), (1, 2))  # P의 (x 차수, y 차수)
+_DW_Q = ((0, 1), (0, 2), (1, 1), (0, 3), (1, 2), (2, 1))
+
+
+def _dw_phi(u, v, terms):
+    return np.stack([u ** a * v ** b for a, b in terms], -1)
+
+
+def _dw_fit(tracks, coord, terms, s, cx, cy, lam=1e-4):
+    """트랙마다 coord(가로 줄이면 y, 세로 선이면 x)가 일정해지게 하는 다항식 계수. 근거가 적으면 None."""
+    rows, rhs, wts = [], [], []
+    for tr in tracks:
+        u = (tr[:, 0] - cx) / s
+        v = (tr[:, 1] - cy) / s
+        c = v if coord == 1 else u
+        ph = _dw_phi(u, v, terms)
+        L = float(np.hypot(*(tr[-1] - tr[0]))) / s
+        wt = math.sqrt(max(L, 1e-3)) / math.sqrt(len(tr))
+        rows.append(ph - ph.mean(0))
+        rhs.append(-(c - c.mean()))
+        wts.append(np.full(len(tr), wt))
+    if len(rows) < 6:
+        return None
+    A, b, wv = np.vstack(rows), np.concatenate(rhs), np.concatenate(wts)
+    keep = np.ones(len(b), bool)
+    coef = np.zeros(len(terms))
+    for _ in range(3):  # 크게 벗어난 점(잘못 이은 줄 등)을 빼며 다시
+        Aw = A[keep] * wv[keep, None]
+        bw = b[keep] * wv[keep]
+        coef = np.linalg.solve(Aw.T @ Aw + lam * np.eye(len(terms)), Aw.T @ bw)
+        r = np.abs(A @ coef - b)
+        med = np.median(r[keep]) + 1e-6
+        keep = r < max(4 * med, 1.0 / s)
+    return coef
+
+
+def dewarp(page, max_frac=0.03):
+    """글자 줄·선의 휘어짐으로 종이를 마저 편다. 돌려주는 값: (그림, 가장 크게 옮긴 거리 px). 근거가 약하면 그대로."""
+    htr, vtr = _ink_segments(page, tracks=True)
+    h, w = page.shape[:2]
+    s, cx, cy = float(max(h, w)), w / 2, h / 2
+    cp = _dw_fit(htr, 1, _DW_P, s, cx, cy)
+    if cp is None:
+        return page, 0.0
+    cq = _dw_fit(vtr, 0, _DW_Q, s, cx, cy) if len(vtr) >= 6 else None
+    if cq is None:
+        cq = np.zeros(len(_DW_Q))
+    # 성긴 격자에서 거꾸로 사상(출력 → 입력)을 구해 부드럽게 늘린다
+    st = 16
+    gx, gy = np.meshgrid(np.arange(0, w + st, st, dtype=np.float64), np.arange(0, h + st, st, dtype=np.float64))
+    u0, v0 = (gx - cx) / s, (gy - cy) / s
+    u, v = u0.copy(), v0.copy()
+    for _ in range(4):  # x = x' - Q(x), y = y' - P(x) 를 몇 번 되풀이
+        P = _dw_phi(u, v, _DW_P) @ cp
+        Q = _dw_phi(u, v, _DW_Q) @ cq
+        u, v = u0 - Q, v0 - P
+    du, dv = (u - u0) * s, (v - v0) * s
+    move = float(np.sqrt(du ** 2 + dv ** 2).max())
+    # 남은 변위가 아주 작으면 할 필요 없음, 너무 크면 잘못 맞춘 것
+    if move < 3.0 or move > max_frac * s:
+        return page, move if move <= max_frac * s else 0.0
+    # 성긴 격자 지도를 픽셀마다로 늘린다(격자 칸 = st px)
+    xs = np.arange(w, dtype=np.float32) / st
+    ys = np.arange(h, dtype=np.float32) / st
+    X, Y = np.meshgrid(xs, ys)
+    mx = cv2.remap((u * s + cx).astype(np.float32), X, Y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    my = cv2.remap((v * s + cy).astype(np.float32), X, Y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    out = cv2.remap(page, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    return out, move
+
+
+def _runs(on, maxgap):
+    """참인 구간들 [(시작, 끝)] — maxgap 이하의 틈은 이어 본다."""
+    idx = np.flatnonzero(on)
+    if len(idx) == 0:
+        return []
+    br = np.flatnonzero(np.diff(idx) > maxgap + 1)
+    starts = np.r_[idx[0], idx[br + 1]]
+    ends = np.r_[idx[br], idx[-1]] + 1
+    return list(zip(starts.tolist(), ends.tolist()))
+
+
 def extract_rules(flat, u):
-    """옅은 회색의 긴 가로·세로 선(모눈, 표의 옅은 괘선, 밑줄)을 먼저 찾아 <line>으로 만들고 그림에서 지운다.
-    이런 선은 사진에서 흐려져 종이색과 섞이므로, 색 면 분할로는 점선 조각·작은 점 수백 개가 되어 버린다(느리고 지저분함).
-    거의 검은 선은 기존 방식(상자·표 인식)에 맡긴다. 돌려주는 값: (선 목록, 선을 지운 그림)"""
+    """곧은 가로·세로 선(상자 테두리, 표 괘선, 밑줄, 단 나눔 선, 모눈)을 먼저 찾아 도형으로 만들고 그림에서 지운다.
+    - 옅은 선은 사진에서 흐려져 종이색과 섞이므로 색 면 분할로는 점선 조각·작은 점이 되어 버린다.
+    - 진한 선도 같은 방법으로 찾는다: 같은 상자의 변이 진하기에 따라 서로 다른 길로 가면 상자가 조각나기 때문.
+    - 네 변의 끝이 서로 만나면 <rect> 하나로 합친다. 짧은 변(점수 칸 등)은 위·아래 선의 끝을 이어 찾아 낸다.
+    돌려주는 값: (선·상자 목록, 선을 지운 그림). 상자와 진한 선에는 shape=True(도형 층으로 간다)."""
     H, W = flat.shape[:2]
     gray = cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY).astype(np.float32)
     paper_g = float(np.percentile(gray, 90))
     dark = np.clip(paper_g - gray, 0, 255)
     Lmin = int(max(60, 0.045 * W))
     maxw = max(3.0, 5.5 * u)
-    out = []
-    kill = np.zeros((H, W), np.uint8)
+    tol = max(4.0, 4 * u)
+    found = []  # dict(h=가로인가, c=중심 좌표, a, b=시작·끝, tw, sw, g, col)
+
+    def along(horiz, ci, a0, b0):
+        """선 중심(정수 ci) ±2 픽셀 중 가장 어두운 값을 선 방향으로 — 1픽셀 남짓 기운 선도 끊기지 않게."""
+        if horiz:
+            return gray[max(0, ci - 2):min(H, ci + 3), a0:b0].min(0)
+        return gray[a0:b0, max(0, ci - 2):min(W, ci + 3)].min(1)
+
+    def line_color(horiz, ci, a, b, mn):
+        cpx = flat[ci, a:b] if horiz else flat[a:b, ci]
+        sel = cpx[mn <= np.percentile(mn, 30)]
+        return np.median(sel, axis=0) if len(sel) else np.array([mn.min()] * 3, np.float32)
+
     for horiz in (True, False):
         # 가는 선만 남기기(두꺼운 면·글자 덩어리 제거) → 선 방향으로 흐리게 해 잡음·끊김을 메움 → 이진화 → 긴 것만
         tk = cv2.getStructuringElement(cv2.MORPH_RECT, (1, int(3 * maxw) | 1) if horiz else (int(3 * maxw) | 1, 1))
@@ -362,7 +787,7 @@ def extract_rules(flat, u):
             length, thick = (w, h) if horiz else (h, w)
             if length < Lmin or thick > 3 * maxw:
                 continue
-            # 선의 위치·굵기·진하기: 선을 가로지르는 평균 단면에서
+            # 선의 위치·굵기: 선을 가로지르는 평균 단면에서
             pad = int(maxw) + 2
             if horiz:
                 y0, y1 = max(0, y - pad), min(H, y + h + pad)
@@ -386,43 +811,147 @@ def extract_rules(flat, u):
                 continue
             band = prof[max(0, lo - 1):hi + 2]
             ctr = y0 + float((np.arange(max(0, lo - 1), max(0, lo - 1) + len(band)) * band).sum() / max(band.sum(), 1e-6)) + 0.5
-            # 선 중심을 따라 본 진하기: 가장 진한 쪽(흐림이 덜한 곳) 기준
-            if horiz:
-                core = gray[int(ctr), x:x + w]
-            else:
-                core = gray[y:y + h, int(ctr)]
-            g = float(np.percentile(core, 20))
-            if g < 95:  # 거의 검은 선은 기존 방식으로
+            ci = int(min(max(ctr, 0), (H if horiz else W) - 1))
+            # 선 방향으로 실제 잉크가 이어진 구간만(끝을 정확히, 틈에서 나눔). 흐림 때문에 덩어리가 조금 길어졌을 수 있다
+            s0, s1 = (x, x + w) if horiz else (y, y + h)
+            a0, b0 = max(0, s0 - 12), min(W if horiz else H, s1 + 12)
+            mn = along(horiz, ci, a0, b0)
+            g_all = float(np.percentile(mn[s0 - a0:s1 - a0], 20))
+            on = (paper_g - mn) > max(6.0, 0.4 * (paper_g - g_all))
+            for ra, rb in _runs(on, 3):
+                if rb - ra < 0.9 * Lmin or on[ra:rb].mean() < 0.9:
+                    continue
+                seg_mn = mn[ra:rb]
+                g = float(np.percentile(seg_mn, 20))
+                col = line_color(horiz, ci, a0 + ra, a0 + rb, seg_mn)
+                if float(col.max() - col.min()) > 24:  # 색 있는 선(빨간 밑줄, 초록 상자 테두리)은 기존 방식으로
+                    continue
+                sw = float(np.clip(float(band.sum()) / max(paper_g - g, 1.0), 0.8, max(1.0, tw)))
+                found.append(dict(h=horiz, c=ctr, a=float(a0 + ra), b=float(a0 + rb), tw=tw, sw=sw, g=g, col=col))
+
+    hs = [f for f in found if f["h"]]
+    vs = [f for f in found if not f["h"]]
+
+    def ov(a1, b1, a2, b2):
+        return max(0.0, min(b1, b2) - max(a1, a2))
+
+    def cover(m_, thr):
+        """가장 길게 이어진 잉크 구간(3px 이하 틈은 이어 봄)이 차지하는 비율."""
+        rs = _runs((paper_g - m_) > thr, 3)
+        if not rs:
+            return 0.0
+        return max(rb - ra for ra, rb in rs) / max(1, len(m_))
+
+    ext = 3 * tol  # 모서리 잉크가 조금 빠져 선 끝이 안쪽에서 끝나도 같은 모서리로 본다
+
+    # 짧은 변 채우기: 끝이 맞는 두 평행선 사이에 수직으로 잉크가 이어져 있으면 그 변을 더한다(점수 칸처럼 Lmin보다 짧은 변)
+    def complete(par, perp, horiz_par):
+        add = []
+        par = sorted(par, key=lambda f: f["c"])
+        for i, t in enumerate(par):
+            for bt in par[i + 1:]:
+                gap = bt["c"] - t["c"]
+                if gap < 8 * u:
+                    continue
+                if gap > 0.6 * (H if horiz_par else W):
+                    break
+                for end in ("a", "b"):
+                    if abs(t[end] - bt[end]) > ext:
+                        continue
+                    q0, q1 = min(t[end], bt[end]) - tol, max(t[end], bt[end]) + tol
+                    if any(q0 - tol <= p["c"] <= q1 + tol and ov(p["a"], p["b"], t["c"], bt["c"]) >= 0.85 * gap
+                           for p in perp + add):
+                        continue
+                    lo_, hi_ = int(t["c"] + 1), int(bt["c"])
+                    thr = max(6.0, 0.4 * (paper_g - max(t["g"], bt["g"])))
+                    best = None
+                    for q in range(int(q0), int(q1) + 1):
+                        if not (1 <= q < (W if horiz_par else H) - 1):
+                            continue
+                        m_ = along(not horiz_par, q, lo_, hi_)
+                        fr = cover(m_, thr) if len(m_) else 0.0
+                        if best is None or fr > best[0]:
+                            best = (fr, q, m_)
+                    if best and best[0] >= 0.9:
+                        col = line_color(not horiz_par, best[1], lo_, hi_, best[2])
+                        if float(col.max() - col.min()) > 24:
+                            continue
+                        add.append(dict(h=not horiz_par, c=best[1] + 0.5, a=t["c"], b=bt["c"], tw=t["tw"],
+                                        sw=(t["sw"] + bt["sw"]) / 2, g=float(np.percentile(best[2], 20)), col=col))
+        return add
+
+    vs += complete(hs, vs, True)
+    hs += complete(vs, hs, False)
+
+    # 상자 만들기: 위·아래 선과, 그 양 끝 가까이에서 위부터 아래까지 이어진 세로 선 둘이 있으면 <rect>
+    rects, used, sides = [], set(), []
+    hs_sorted = sorted(range(len(hs)), key=lambda k: hs[k]["c"])
+    for ii, ti in enumerate(hs_sorted):
+        t = hs[ti]
+        for bi in hs_sorted[ii + 1:]:
+            bt = hs[bi]
+            gap = bt["c"] - t["c"]
+            if gap < 8 * u:
                 continue
-            # 선은 길이 내내 이어져 있다. 글자 줄을 따라 생긴 가짜 선은 군데군데 끊긴다
-            if float(((paper_g - core) > max(4.0, 0.35 * (paper_g - g))).mean()) < 0.85:
+            if gap > 0.6 * H:
+                break
+            if ov(t["a"], t["b"], bt["a"], bt["b"]) < 0.85 * max(t["b"] - t["a"], bt["b"] - bt["a"]):
                 continue
-            ink_amt = float(band.sum())  # 길이 1당 어두움 합
-            sw = float(np.clip(ink_amt / max(paper_g - g, 1.0), 0.8, max(1.0, tw)))
-            col = np.array([g, g, g], np.float32)
-            if horiz:
-                seg = dict(type="line", x1=float(x), y1=ctr, x2=float(x + w), y2=ctr)
-                ya, yb = int(ctr - tw / 2 - 1.5), int(ctr + tw / 2 + 2.5)
-                reg = gray[ya:yb, x:x + w]
-                cand = (slice(ya, yb), slice(x, x + w), (reg > g - 30).astype(np.uint8))
-            else:
-                seg = dict(type="line", x1=ctr, y1=float(y), x2=ctr, y2=float(y + h))
-                xa, xb = int(ctr - tw / 2 - 1.5), int(ctr + tw / 2 + 2.5)
-                reg = gray[y:y + h, xa:xb]
-                cand = (slice(y, y + h), slice(xa, xb), (reg > g - 30).astype(np.uint8))
-            # 칼라 선이면 그 색을 쓴다
-            cpx = flat[int(ctr), x:x + w] if horiz else flat[y:y + h, int(ctr)]
-            sel = cpx[core <= np.percentile(core, 30)]
-            if len(sel):
-                col = np.median(sel, axis=0)
-            if float(col.max() - col.min()) > 24:  # 색 있는 선(빨간 밑줄, 초록 상자 테두리)은 기존 방식으로
+
+            def side(ends):
+                cs = [k for k, v in enumerate(vs) if min(abs(v["c"] - e) for e in ends) <= ext
+                      and ov(v["a"], v["b"], t["c"], bt["c"]) >= 0.85 * gap]
+                return min(cs, key=lambda k: min(abs(vs[k]["c"] - e) for e in ends)) if cs else None
+            li, ri = side((t["a"], bt["a"])), side((t["b"], bt["b"]))
+            if li is None or ri is None or li == ri:
                 continue
-            if min(seg["y1"], seg["y2"]) < 4 or max(seg["y1"], seg["y2"]) > H - 4 or \
-                    min(seg["x1"], seg["x2"]) < 4 and max(seg["x1"], seg["x2"]) < 4 + 1 or min(seg["x1"], seg["x2"]) > W - 5:
-                continue  # 용지 가장자리
-            seg.update(sw=round(sw, 2), bgr=np.clip(col, 0, 255).astype(np.uint8), stroke=True, rule=True)
+            l_, r_ = vs[li], vs[ri]
+            wd = r_["c"] - l_["c"]
+            if wd < 8 * u or ov(t["a"], t["b"], l_["c"], r_["c"]) < 0.85 * wd or ov(bt["a"], bt["b"], l_["c"], r_["c"]) < 0.85 * wd:
+                continue
+            four = (t, bt, l_, r_)
+            sw = float(np.mean([f["sw"] for f in four]))
+            col = np.mean([f["col"] for f in four], axis=0)
+            rects.append(dict(type="rect", x=l_["c"], y=t["c"], w=wd, h=gap, rx=0.0,
+                              sw=round(sw, 2), bgr=np.clip(col, 0, 255).astype(np.uint8), stroke=1, rule=True,
+                              shape=True))
+            # 지울 곳: 상자 네 변 전체(모서리에 빠진 잉크 조각까지)
+            sides += [dict(t, a=l_["c"], b=r_["c"]), dict(bt, a=l_["c"], b=r_["c"]),
+                      dict(l_, a=t["c"], b=bt["c"]), dict(r_, a=t["c"], b=bt["c"])]
+            box = (l_["c"] - ext, t["c"] - ext, r_["c"] + ext, bt["c"] + ext)
+            for kind, k_, f in (("h", ti, t), ("h", bi, bt), ("v", li, l_), ("v", ri, r_)):
+                # 상자 밖으로 이어지는 선(표의 괘선, 단 나눔 선)은 선으로도 남긴다
+                if f["h"] and f["a"] >= box[0] and f["b"] <= box[2] or not f["h"] and f["a"] >= box[1] and f["b"] <= box[3]:
+                    used.add((kind, k_))
+            break  # 위 선 하나에 가장 가까운 아래 선 하나만(표의 칸은 칸마다 상자)
+
+    out, kill = [], np.zeros((H, W), np.uint8)
+
+    def erase(f):
+        c, a, b = f["c"], max(0, int(f["a"]) - 2), int(f["b"]) + 3
+        lo_, hi_ = int(c - f["tw"] / 2 - 1.5), int(c + f["tw"] / 2 + 2.5)
+        if f["h"]:
+            reg = gray[max(0, lo_):hi_, a:b]
+            kill[max(0, lo_):hi_, a:b] |= (reg > f["g"] - 30).astype(np.uint8)
+        else:
+            reg = gray[a:b, max(0, lo_):hi_]
+            kill[a:b, max(0, lo_):hi_] |= (reg > f["g"] - 30).astype(np.uint8)
+
+    for f in sides:
+        erase(f)
+    for kind, arr in (("h", hs), ("v", vs)):
+        for k_, f in enumerate(arr):
+            c, a, b = f["c"], f["a"], f["b"]
+            if (c < 4 or c > (H if f["h"] else W) - 4):  # 용지 가장자리
+                continue
+            erase(f)
+            if (kind, k_) in used:
+                continue
+            seg = dict(type="line", x1=a, y1=c, x2=b, y2=c) if f["h"] else dict(type="line", x1=c, y1=a, x2=c, y2=b)
+            seg.update(sw=round(f["sw"], 2), bgr=np.clip(f["col"], 0, 255).astype(np.uint8), stroke=True, rule=True,
+                       shape=f["g"] < 95)
             out.append(seg)
-            kill[cand[0], cand[1]] |= cand[2]
+    out = rects + out
     if not out:
         return [], flat
     cleaned = flat.copy()
@@ -3167,13 +3696,59 @@ def prepare(src, max_side=2400, do_rectify=True):
     img = cv2.imread(src)
     if img is None:
         raise SystemExit(f"이미지를 열 수 없습니다: {src}")
-    quad = find_page_quad(img) if do_rectify else None
-    if quad is not None:
-        page, page_mm = rectify(img, quad, max_side)
-    else:
+    page, page_mm, found = rectify_auto(img, max_side) if do_rectify else (None, None, False)
+    if page is None:
         k = min(1.0, max_side / max(img.shape[:2]))
         page, page_mm = (cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else img), None
-    return flatten_illumination(page), page_mm, quad is not None
+    flat = flatten_illumination(page)
+    if found:
+        flat = refine_geometry(flat)
+    return flat, page_mm, found
+
+
+def rectify_auto(img, max_side=2400):
+    """용지 테두리로 펴되, 테두리가 사진 가장자리에 걸렸거나 글자·선의 방향과 어긋나면 내용(소실점)으로 편다.
+    편 뒤 남은 작은 기울기는 straighten으로 마저 없앤다. 돌려주는 값: (그림 또는 None, page_mm, 폈나)."""
+    quad = find_page_quad(img)
+    try:
+        vp = content_vps(img)
+    except Exception as e:  # 내용으로 펴기는 덤 — 실패해도 예전처럼
+        log(f"    (내용으로 펴기 실패: {e})")
+        vp = None
+    page, page_mm, how = None, None, ""
+    if quad is not None and (vp is None or quad_agrees(quad, vp, img.shape)):
+        page, page_mm = rectify(img, quad, max_side)
+        how = "테두리"
+    elif vp is not None:
+        page = rectify_by_content(img, vp, max_side)
+        how = "글자·선 방향"
+    if page is None and quad is not None:
+        page, page_mm = rectify(img, quad, max_side)
+        how = "테두리(내용 펴기 실패)"
+    if page is None:
+        return None, None, False
+    log(f"    용지 펴기: {how}")
+    return page, page_mm, True
+
+
+def refine_geometry(flat):
+    """편 쪽(조명을 고른 뒤)에 남은 기울기·휨을 마저 바로잡는다. 긴 직선이 실제로 더 곧아질 때만 받아들인다
+    — 이미 잘 편 쪽을 흔들지 않게. 조명을 고르기 전에 재면 그늘 경계가 선으로 잡혀 틀린다."""
+    try:
+        dev = axis_dev(flat)
+        for name, fn in (("기울기", straighten), ("휜 곳", dewarp)):
+            if dev is None or dev < 0.12:
+                break
+            p2, amt = fn(flat)
+            if not amt or p2 is flat:
+                continue
+            d2 = axis_dev(p2)
+            if d2 is not None and d2 < dev - max(0.05, 0.25 * dev):
+                log(f"    {name} 보정: 긴 직선의 기울기 {dev:.2f}→{d2:.2f}도")
+                flat, dev = p2, d2
+    except Exception as e:
+        log(f"    (기울기·휨 보정 실패: {e})")
+    return flat
 
 
 def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rectify=True,
@@ -3599,6 +4174,9 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
                 grp.append(dict(its=[hand_items[i]], box=list(b)))
         for g in grp:
             hand.append(dict(type="group", items=[e for it in g["its"] for e in it[3]], box=[int(v) for v in g["box"]]))
+    # 선 찾기에서 나온 상자·진한 선은 '도형' 층으로(옅은 선·모눈 층에는 옅은 선만)
+    shapes = [{k_: v_ for k_, v_ in e.items() if k_ not in ("rule", "shape")} for e in rules if e.get("shape")] + shapes
+    rules = [e for e in rules if not e.get("shape")]
     shapes = merge_dashes(shapes)
     shapes.sort(key=lambda e: -e_light(e) if e_light(e) < 254 else 1)
     images = []
