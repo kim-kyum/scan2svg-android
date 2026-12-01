@@ -143,8 +143,10 @@ class ScanCameraActivity : ComponentActivity() {
                 if (silent) {
                     // 소리 없이 찍기: 한국에서 산 폰은 '사진 찍기'에 셔터 소리가 시스템에서 강제로 난다.
                     // 그래서 사진 찍기 대신, 카메라가 계속 보내는 영상(가장 큰 크기)에서 한 장을 떼어 JPEG로 저장한다
-                    val an = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .setResolutionSelector(sel).build()
+                    val anb = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setResolutionSelector(sel)
+                    tuneForText(anb)
+                    val an = anb.build()
                     an.setAnalyzer(analysisPool) { img -> analyze(img) }
                     camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, an)
                     f35 = focal35(camera)
@@ -163,6 +165,40 @@ class ScanCameraActivity : ComponentActivity() {
                 setResult(RESULT_FIRST_USER); finish()
             }
         }, androidx.core.content.ContextCompat.getMainExecutor(this))
+    }
+
+    /**
+     * 소리 없이 찍기(영상에서 떼어 냄)의 화질을 글자에 맞춘다. 영상은 사진 찍기보다 기기가 덜 다듬어 주므로:
+     *  - 가장자리 또렷하게 하기(EDGE_MODE)는 최고 품질로
+     *  - 잡음 지우기(NOISE_REDUCTION)는 가장 약하게: 잡음은 엔진이 12장을 겹쳐 지우고, 기기의 잡음 지우기는 작은 글자 획을 뭉갠다
+     *  - 노출은 짧게(초당 30장을 지키는 범위): 손 떨림·흔들림 흐림이 줄고, 늘어난 잡음은 겹치기로 지운다
+     * 기기가 지원하는 값만 쓴다(없으면 그대로).
+     */
+    @androidx.annotation.OptIn(androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
+    private fun tuneForText(b: ImageAnalysis.Builder) {
+        try {
+            val cm = getSystemService(CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+            val id = cm.cameraIdList.firstOrNull {
+                cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) ==
+                    android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+            } ?: return
+            val ch = cm.getCameraCharacteristics(id)
+            val ext = androidx.camera.camera2.interop.Camera2Interop.Extender(b)
+            ch.get(android.hardware.camera2.CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES)?.let { modes ->
+                if (android.hardware.camera2.CameraMetadata.EDGE_MODE_HIGH_QUALITY in modes)
+                    ext.setCaptureRequestOption(android.hardware.camera2.CaptureRequest.EDGE_MODE,
+                        android.hardware.camera2.CameraMetadata.EDGE_MODE_HIGH_QUALITY)
+            }
+            ch.get(android.hardware.camera2.CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)?.let { modes ->
+                val m = listOf(android.hardware.camera2.CameraMetadata.NOISE_REDUCTION_MODE_MINIMAL,
+                    android.hardware.camera2.CameraMetadata.NOISE_REDUCTION_MODE_FAST).firstOrNull { it in modes }
+                if (m != null) ext.setCaptureRequestOption(android.hardware.camera2.CaptureRequest.NOISE_REDUCTION_MODE, m)
+            }
+            ch.get(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                ?.filter { it.upper >= 30 }?.maxByOrNull { it.lower }?.let {
+                    ext.setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
+                }
+        } catch (_: Throwable) {}
     }
 
     /** 미리보기 한 장에서 종이 모서리를 찾는다(밝은 종이 영역 → 네 극점). 화면 좌표로 바꿔 덮개에 그린다. */

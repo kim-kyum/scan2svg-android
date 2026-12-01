@@ -97,6 +97,9 @@ D2CODING = "https://github.com/naver/d2codingfont/releases/download/VER1.4.0/D2C
 CASCADIA = "https://github.com/microsoft/cascadia-code/releases/download/v2407.24/CascadiaCode-2407.24.zip"
 HACK = "https://github.com/source-foundry/Hack/releases/download/v3.003/Hack-v3.003-ttf.zip"
 JETBRAINS = "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip"
+LATIN_MODERN = "https://www.gust.org.pl/projects/e-foundry/latin-modern/download/Latin_Modern-otf-2_007-31_03_2026.zip"
+LM_MATH = "https://www.gust.org.pl/projects/e-foundry/lm-math/download/latinmodern-math-1959.zip"
+VICTOR = "https://rubjo.github.io/victor-mono/VictorMonoAll.zip"
 LICENSE_FILES = {
     "gh:orioncactus/pretendard/main": ["gh:orioncactus/pretendard/main/LICENSE"],
     "gh:sun-typeface/SUIT/main": ["gh:sun-typeface/SUIT/main/LICENSE", "gh:sun-typeface/SUIT/main/OFL.txt"],
@@ -118,6 +121,10 @@ LICENSE_FILES = {
     "zip:" + CASCADIA: ["gh:microsoft/cascadia-code/main/LICENSE"],
     "zip:" + HACK: ["gh:source-foundry/Hack/master/LICENSE.md"],
     "zip:" + JETBRAINS: ["zip:" + JETBRAINS + "!OFL.txt"],
+    # 1028: TeX 문서 글꼴(GUST Font License), Victor Mono(OFL)
+    "zip:" + LATIN_MODERN: ["zip:" + LM_MATH + "!latinmodern-math-1959/doc/GUST-FONT-LICENSE.txt"],
+    "zip:" + LM_MATH: ["zip:" + LM_MATH + "!latinmodern-math-1959/doc/GUST-FONT-LICENSE.txt"],
+    "zip:" + VICTOR: ["zip:" + VICTOR + "!LICENSE.txt"],
 }
 
 

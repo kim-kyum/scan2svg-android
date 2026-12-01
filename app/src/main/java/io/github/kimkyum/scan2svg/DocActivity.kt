@@ -951,10 +951,27 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
         startActivityForResult(Intent.createChooser(i, "사진 고르기(여러 장 가능)"), REQ_IMPORT)
     }
 
+    /** 예시: 개발 때 시험에 쓰는 사진을 모두 한 번에 쪽으로 넣는다(동아리 전단 + assets/samples의 시험 사진들).
+     *  글자·표·도형·그림·코드 줄·수식·손글씨·휜 종이·흰 바탕·화면 캡처까지 앱의 기능을 한꺼번에 볼 수 있게. */
     private fun addSample() {
-        val f = File(cacheDir, "sample.jpg")
-        assets.open("sample_photo.jpg").use { i -> f.outputStream().use { i.copyTo(it) } }
-        addPhoto(f)
+        val names = listOf("sample_photo.jpg") + (assets.list("samples")?.sorted()?.map { "samples/$it" } ?: emptyList())
+        if (doc.pages.isEmpty() && Store.isAutoTitle(doc.title) && names.size > 1) {
+            doc.title = "예시 모음"; Store.save(doc); titleView.text = doc.title
+        }
+        val first = doc.pages.size
+        for ((k, n) in names.withIndex()) {
+            val f = File(cacheDir, "sample_$k.jpg")
+            try {
+                assets.open(n).use { i -> f.outputStream().use { i.copyTo(it) } }
+                val p = Store.addPage(doc, f)
+                Engine.enqueue(this, doc, p)
+            } catch (e: Exception) {
+                Ui.toast(this, "예시 $n 을 넣지 못했습니다: ${e.message}")
+            } finally { f.delete() }
+        }
+        refreshStrip()
+        showPage(first)
+        Ui.toast(this, "예시 ${names.size}쪽을 넣었습니다 — 변환은 뒤에서 차례로 이어집니다")
     }
 
     private fun addPhoto(f: File) {

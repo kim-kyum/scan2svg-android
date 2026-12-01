@@ -252,3 +252,21 @@ zip:https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrain
 ofl/firamono/FiraMono-Regular.ttf | =
 ofl/firamono/FiraMono-Medium.ttf | =
 ofl/firamono/FiraMono-Bold.ttf | =
+
+# 1028에 더한 글꼴(사용자: "네가 고른 후보 글꼴들도 추가") — ci/fonts.txt 끝에도 같은 줄이 있다. 모두 원본 그대로(=).
+# Latin Modern(LaTeX 기본 글꼴, GUST), Latin Modern Math, Victor Mono(OFL), Comic Neue(OFL).
+# (경기천년체: 공식 내려받기 주소를 못 찾아 뺌. 서울남산체·한강체: 공공누리 4유형이라 앱에 넣어 나눠 줘도 되는지 불확실해 뺌)
+zip:https://www.gust.org.pl/projects/e-foundry/latin-modern/download/Latin_Modern-otf-2_007-31_03_2026.zip!lmroman10-regular.otf | =
+zip:https://www.gust.org.pl/projects/e-foundry/latin-modern/download/Latin_Modern-otf-2_007-31_03_2026.zip!lmroman10-bold.otf | =
+zip:https://www.gust.org.pl/projects/e-foundry/latin-modern/download/Latin_Modern-otf-2_007-31_03_2026.zip!lmroman10-italic.otf | =
+zip:https://www.gust.org.pl/projects/e-foundry/latin-modern/download/Latin_Modern-otf-2_007-31_03_2026.zip!lmroman10-bolditalic.otf | =
+zip:https://www.gust.org.pl/projects/e-foundry/latin-modern/download/Latin_Modern-otf-2_007-31_03_2026.zip!lmsans10-regular.otf | =
+zip:https://www.gust.org.pl/projects/e-foundry/latin-modern/download/Latin_Modern-otf-2_007-31_03_2026.zip!lmsans10-bold.otf | =
+zip:https://www.gust.org.pl/projects/e-foundry/latin-modern/download/Latin_Modern-otf-2_007-31_03_2026.zip!lmmono10-regular.otf | =
+zip:https://www.gust.org.pl/projects/e-foundry/lm-math/download/latinmodern-math-1959.zip!latinmodern-math-1959/otf/latinmodern-math.otf | =
+zip:https://rubjo.github.io/victor-mono/VictorMonoAll.zip!TTF/VictorMono-Regular.ttf | =
+zip:https://rubjo.github.io/victor-mono/VictorMonoAll.zip!TTF/VictorMono-Bold.ttf | =
+zip:https://rubjo.github.io/victor-mono/VictorMonoAll.zip!TTF/VictorMono-Italic.ttf | =
+ofl/comicneue/ComicNeue-Regular.ttf | =
+ofl/comicneue/ComicNeue-Bold.ttf | =
+ofl/comicneue/ComicNeue-Italic.ttf | =

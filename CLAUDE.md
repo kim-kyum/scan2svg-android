@@ -212,6 +212,15 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
   목록은 `ci/fonts_1027.txt`(→ `ci/fonts.txt` 끝에도), 라이선스는 `ci/licenses/`·assets LICENSES.txt에 덧붙임.
   받은 zip은 `D:\AndroidBuild\fontdl`(+ `fonts-src/` 캐시). 리디바탕·에스코어드림·지마켓 산스·KoPub·함초롬은 라이선스 미확인이라 뺌.
   `make_static_fonts.py`: zip 안 글꼴의 파일 이름을 zip 이름 없이.
+- 2026-12-01 0.1.1028 (사용자: "고른 후보 글꼴도 추가", "소리 없이 찍기 화질 올려", "예시를 누르면 네가 쓰던 것 전부 한 번에"):
+  - 글꼴 304 → 318개: Latin Modern(Roman·Sans·Mono, Math — GUST), Victor Mono, Comic Neue(`ci/fonts_1028.txt`).
+    경기천년체(공식 내려받기 주소 못 찾음)·서울남산체/한강체(공공누리 4유형) 뺌.
+  - **예시 = 시험 사진 모음**: `addSample`이 sample_photo.jpg + `assets/samples/*`(정렬)를 모두 쪽으로 넣고 변환을 줄 세움(제목 '예시 모음').
+    assets/samples는 **git에 안 올림**(사용자 문서 사진: diag1~6·8·9·11 + dev/testdata/test2_photo) — `D:\AndroidBuild\dev_local\make_samples.py`로
+    다시 만든다(긴 변 3000px, JPEG 90, 약 7MB). 이 폴더가 없으면 예시는 전단 한 장.
+  - **소리 없이 찍기 화질**: 분석 영상에 Camera2Interop — EDGE_MODE_HIGH_QUALITY, NOISE_REDUCTION 가장 약하게(MINIMAL→FAST),
+    AE 목표 fps를 30 이상 범위 중 하한이 가장 높은 것(짧은 노출 → 흔들림 흐림↓, 잡음은 12장 겹치기로). 기기에서 아직 확인 못 함.
+  - 셔터 소리: 한국 기기에서 사진 찍기(ImageCapture)의 셔터 소리는 시스템이 강제 — 앱에서 줄일 수 없음.
 - **PC에서 글자까지 시험**: Tesseract 대신 Windows 내장 OCR(한국어)로 `D:\AndroidBuild\dev_local\run_winocr.py <사진> <출력>`(앱 글꼴만 씀).
   ML Kit와 결과가 달라 글자 정확도는 기기에서 확인해야 한다
 - 실제 문제지 사진에서 인식이 아직 많이 부족하다(기울인 수식 글자 A·B가 섞인 줄, 연필 손글씨)
