@@ -4647,6 +4647,8 @@ def prepare(src, max_side=2400, do_rectify=True):
     flat = flatten_illumination(page)
     if found:
         flat = refine_geometry(flat)
+        if PAPER_A4:
+            flat, page_mm = snap_a4(flat, page_mm, max_side)
     if COVER_STAPLES and do_rectify:  # 찍은 종이에만(불러온 PDF에는 스테이플러가 없다)
         flat = cover_staples_holes(flat)
     if UPSCALE_SMALL:
@@ -5257,6 +5259,33 @@ def rectify_auto(img, max_side=2400):
         return None, None, False
     log(f"    용지 펴기: {how}")
     return page, page_mm, True
+
+
+PAPER_A4 = True  # 앱 설정 "종이를 A4 비율로 펴기": 잰 비율이 A4에 가까우면 A4(1:√2)로 맞춘다
+A4_RANGE = (1.22, 1.62)        # 종이 테두리로 편 쪽: 이 안이면 A4로 본다(사진으로 잰 비율은 ±10%쯤 틀리곤 한다)
+A4_RANGE_WHOLE = (1.33, 1.50)  # 사진 전체를 쪽으로 쓴 경우(잘라 낸 스캔·화면 캡처): 화면 비율(16:10=1.6)은 건드리지 않게 좁게
+
+
+def snap_a4(flat, page_mm, max_side=2400):
+    """편 쪽의 비율이 A4에 가까우면 A4 비율(세로 297:가로 210)로 늘이거나 줄인다. 짧은 변은 그대로 두고 긴 변을 맞춘다
+    (해상도를 잃지 않게). 영수증·카드·정사각 메모지처럼 A4와 먼 종이는 잰 비율 그대로 둔다."""
+    h, w = flat.shape[:2]
+    r = max(h, w) / max(1, min(h, w))
+    lo, hi = A4_RANGE_WHOLE if _LAST_HOW.startswith("사진 전체") else A4_RANGE
+    if not (lo <= r <= hi):
+        log(f"    A4 맞추기 안 함: 비율 {r:.3f}는 A4({math.sqrt(2):.3f})와 멀어 실제 비율로 둠")
+        return flat, page_mm
+    mm = (210.0, 297.0) if h >= w else (297.0, 210.0)
+    short = min(h, w)
+    long_ = int(round(short * math.sqrt(2)))
+    if long_ > max_side:
+        long_, short = max_side, int(round(max_side / math.sqrt(2)))
+    nw, nh = (short, long_) if h >= w else (long_, short)
+    if (nw, nh) == (w, h):
+        return flat, mm
+    out = cv2.resize(flat, (nw, nh), interpolation=cv2.INTER_CUBIC if nw * nh > w * h else cv2.INTER_AREA)
+    log(f"    A4 비율로 맞춤: {w}x{h} (비율 {r:.3f}) → {nw}x{nh}")
+    return out, mm
 
 
 PAGE_3D = True   # 종이를 3차원(한 방향으로 휜 판)으로 맞춰 펴기

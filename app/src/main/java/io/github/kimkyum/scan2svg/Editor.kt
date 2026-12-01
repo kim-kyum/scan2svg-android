@@ -174,7 +174,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         val p0 = ps[0]
         val e = EditText(a).apply {
             setText(peOrig)
-            background = Ui.SketchBox(Color.WHITE, 0f, 0x991A1A1A.toInt(), Ui.dp(a, 1.4f))
+            background = Ui.PolyBox(Color.WHITE, 0f, 0x991A1A1A.toInt(), Ui.dp(a, 1.4f), facets = false)
             setTextColor(try { Color.parseColor(p0.optString("color", "#000000")) } catch (_: Exception) { Color.BLACK })
             includeFontPadding = false
             setPadding(0, 0, 0, 0)

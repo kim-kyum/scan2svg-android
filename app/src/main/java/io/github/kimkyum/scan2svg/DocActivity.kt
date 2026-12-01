@@ -1030,6 +1030,11 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
                 val uris = ArrayList<Uri>()
                 data.clipData?.let { c -> for (k in 0 until c.itemCount) uris.add(c.getItemAt(k).uri) }
                 if (uris.isEmpty()) data.data?.let { uris.add(it) }
+                // 새 문서이고 이름을 아직 안 바꿨으면 (첫) 사진 파일 이름을 문서 이름으로(저장할 때 이 이름을 쓴다)
+                if (doc.pages.isEmpty() && Store.isAutoTitle(doc.title)) {
+                    uris.firstOrNull()?.let { displayName(this, it) }?.substringBeforeLast('.')?.trim()
+                        ?.takeIf { it.isNotEmpty() }?.let { doc.title = it; Store.save(doc); titleView.text = it }
+                }
                 for (u in uris) importUri(this, doc, u)
                 refreshStrip()
                 showPage(doc.pages.size - 1)

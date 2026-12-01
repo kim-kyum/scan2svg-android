@@ -82,8 +82,8 @@ class ScanCameraActivity : ComponentActivity() {
         showAuto()
         bottom.addView(autoBtn, LinearLayout.LayoutParams(0, -2, 1f))
         val shutter = View(this).apply {
-            // 셔터: 베이지 원 + 손으로 그은 듯한 짙은 테두리(아이콘과 같은 펜 느낌)
-            background = Ui.SketchBox(CAM_INK, 999f, 0xFF1C1C1C.toInt(), Ui.dp(context, 3.5f))
+            // 셔터: 베이지 팔각형(로우폴리 면) + 짙은 테두리(아이콘과 같은 느낌)
+            background = Ui.PolyBox(CAM_INK, 999f, 0xFF1C1C1C.toInt(), Ui.dp(context, 3.5f))
             contentDescription = "찍기"
             setOnClickListener { shoot() }
         }

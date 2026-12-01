@@ -25,7 +25,7 @@ import java.io.File
 /** 화면을 코드로 짜기 위한 작은 도구들(색, 단추, 공유). */
 object Ui {
     // 앱 아이콘(dev/make_icon.py)과 같은 색: 낮에는 아주 옅은 베이지 종이 + 검은 펜, 다크 모드에서는 아주 짙은 회색 + 베이지 펜.
-    // 거의 한 가지 색. 테두리는 손으로 그은 듯한 펜 선(SketchBox). 화면을 만들기 전에 applyTheme(ctx)로 낮/밤을 고른다.
+    // 거의 한 가지 색. 칸은 아이콘처럼 로우폴리(PolyBox: 각진 모서리 + 옅은 삼각형 면). 화면을 만들기 전에 applyTheme(ctx)로 낮/밤을 고른다.
     @JvmField var BG = 0xFFF7F2E8.toInt()        // 바탕(아이콘 바탕과 같은 옅은 베이지)
     @JvmField var SURFACE = 0xFFF0E9DB.toInt()   // 윗줄·쪽 띠
     @JvmField var SURFACE2 = 0xFFE7DECB.toInt()  // 단추·칸
@@ -58,60 +58,75 @@ object Ui {
     }
 
     /**
-     * 손으로 그은 펜 선 테두리(아이콘과 같은 느낌): 둥근 사각형을 따라가되 조금 흔들리고,
-     * 한 모서리에서 선 끝이 살짝 삐져나간다. 모양은 크기로 정해지는 난수라 다시 그려도 그대로.
+     * 로우폴리 칸(아이콘과 같은 느낌): 모서리를 비스듬히 잘라 각지게 하고, 안쪽은 아주 옅게 톤이 다른 삼각형 면으로 나눈다
+     * (위를 향한 삼각형은 조금 밝게, 아래를 향한 것은 조금 어둡게 — 왼쪽 위 빛을 받은 면처럼). 테두리는 곧은 가는 선.
+     * 면 모양은 크기로 정해지는 난수라 다시 그려도 그대로. facets=false면 면 나눔 없이 평평하게(글을 고치는 칸 등).
      */
-    class SketchBox(private val fill: Int, private val radius: Float, private val stroke: Int, private val strokeW: Float) :
-        android.graphics.drawable.Drawable() {
+    class PolyBox(private val fill: Int, private val radius: Float, private val stroke: Int, private val strokeW: Float,
+                  private val facets: Boolean = true) : android.graphics.drawable.Drawable() {
         private val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = fill }
+        private val facetPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val pen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = stroke; style = android.graphics.Paint.Style.STROKE; strokeWidth = strokeW
-            strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
+            strokeJoin = android.graphics.Paint.Join.MITER
         }
-        private var path = android.graphics.Path()
-        private val rect = android.graphics.RectF()
+        private var outline = android.graphics.Path()
+        private val faces = ArrayList<Pair<android.graphics.Path, Int>>()
+        private var alpha0 = 255
+
+        /** 바탕색을 흰색(d>0)이나 검정(d<0) 쪽으로 조금 옮긴 색 */
+        private fun shade(c: Int, d: Float): Int {
+            val t = if (d > 0) 255f else 0f
+            val k = Math.abs(d)
+            fun ch(v: Int) = (v + (t - v) * k).toInt().coerceIn(0, 255)
+            return Color.argb(Color.alpha(c), ch(Color.red(c)), ch(Color.green(c)), ch(Color.blue(c)))
+        }
 
         override fun onBoundsChange(b: android.graphics.Rect) {
             super.onBoundsChange(b)
-            val inset = strokeW
-            rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
-            val r = minOf(radius, rect.height() / 2, rect.width() / 2)
+            val inset = strokeW / 2
+            val l = b.left + inset; val t = b.top + inset; val r = b.right - inset; val bt = b.bottom - inset
+            val w = r - l; val h = bt - t
+            val c = minOf(radius, h / 2, w / 2) * 0.62f            // 모서리를 비스듬히 자른 길이
+            outline = android.graphics.Path().apply {
+                moveTo(l + c, t); lineTo(r - c, t); lineTo(r, t + c); lineTo(r, bt - c)
+                lineTo(r - c, bt); lineTo(l + c, bt); lineTo(l, bt - c); lineTo(l, t + c); close()
+            }
+            faces.clear()
+            if (!facets || Color.alpha(fill) == 0 || w <= 2 || h <= 2) return
             val rnd = java.util.Random((b.width() * 31 + b.height()).toLong())
-            // 둥근 사각형 둘레를 점으로 따라가며 아주 조금씩 흔든다
-            val pts = ArrayList<FloatArray>()
-            fun arc(cx: Float, cy: Float, a0: Double) {
-                for (k in 0..6) {
-                    val a = a0 + Math.PI / 2 * k / 6
-                    pts.add(floatArrayOf(cx + (r * Math.cos(a)).toFloat(), cy + (r * Math.sin(a)).toFloat()))
-                }
+            val lum = (0.3f * Color.red(fill) + 0.59f * Color.green(fill) + 0.11f * Color.blue(fill)) / 255f
+            val amp = if (lum < 0.35f) 0.07f else 0.035f             // 어두운 칸은 면 차이가 잘 안 보여서 조금 더
+            val n = (w / (h * 0.85f)).toInt().coerceIn(1, 9)          // 가로로 몇 칸
+            fun jit(k: Int, of: Float) = if (k == 0 || k == n) 0f else (rnd.nextFloat() - 0.5f) * w / n * of
+            val top = FloatArray(n + 1) { l + w * it / n + jit(it, 0.55f) }
+            val bot = FloatArray(n + 1) { l + w * it / n + jit(it, 0.55f) - (if (it in 1 until n) w / n * 0.35f else 0f) }
+            for (k in 0 until n) {
+                val up = android.graphics.Path().apply { moveTo(top[k], t); lineTo(top[k + 1], t); lineTo(bot[k], bt); close() }
+                val dn = android.graphics.Path().apply { moveTo(top[k + 1], t); lineTo(bot[k + 1], bt); lineTo(bot[k], bt); close() }
+                faces += up to shade(fill, amp * (0.6f + 0.8f * rnd.nextFloat()))
+                faces += dn to shade(fill, -amp * (0.4f + 0.8f * rnd.nextFloat()))
             }
-            arc(rect.right - r, rect.top + r, -Math.PI / 2)
-            arc(rect.right - r, rect.bottom - r, 0.0)
-            arc(rect.left + r, rect.bottom - r, Math.PI / 2)
-            arc(rect.left + r, rect.top + r, Math.PI)
-            val p = android.graphics.Path()
-            val amp = strokeW * 0.55f
-            var first = true
-            var sx = 0f; var sy = 0f
-            for (q in pts) {
-                val x = q[0] + (rnd.nextFloat() - 0.5f) * amp
-                val y = q[1] + (rnd.nextFloat() - 0.5f) * amp
-                if (first) { p.moveTo(x, y); sx = x; sy = y; first = false } else p.lineTo(x, y)
-            }
-            // 처음 자리를 조금 지나쳐서 끝낸다(펜을 휙 뗀 느낌)
-            p.lineTo(sx + strokeW * 2.2f, sy + (rnd.nextFloat() - 0.5f) * amp)
-            path = p
         }
 
-        override fun draw(c: android.graphics.Canvas) {
-            if (android.graphics.Color.alpha(fill) > 0) {
-                val r = minOf(radius, rect.height() / 2, rect.width() / 2)
-                c.drawRoundRect(rect, r, r, fillPaint)
+        override fun draw(cv: android.graphics.Canvas) {
+            if (Color.alpha(fill) > 0) {
+                cv.drawPath(outline, fillPaint)
+                if (faces.isNotEmpty()) {
+                    cv.save(); cv.clipPath(outline)
+                    for ((p, col) in faces) {
+                        facetPaint.color = col; facetPaint.alpha = Color.alpha(col) * alpha0 / 255
+                        cv.drawPath(p, facetPaint)
+                    }
+                    cv.restore()
+                }
             }
-            if (strokeW > 0) c.drawPath(path, pen)
+            if (strokeW > 0) cv.drawPath(outline, pen)
         }
-        override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; pen.alpha = alpha }
-        override fun setColorFilter(cf: android.graphics.ColorFilter?) { fillPaint.colorFilter = cf; pen.colorFilter = cf }
+        override fun setAlpha(alpha: Int) { alpha0 = alpha; fillPaint.alpha = alpha; pen.alpha = alpha; invalidateSelf() }
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) {
+            fillPaint.colorFilter = cf; pen.colorFilter = cf; facetPaint.colorFilter = cf
+        }
         @Deprecated("Deprecated in Java")
         override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
@@ -122,10 +137,9 @@ object Ui {
     fun dp(ctx: Context, v: Float) = v * ctx.resources.displayMetrics.density
     fun dpi(ctx: Context, v: Int) = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
 
-    /** 둥근 칸. 테두리가 있으면 손으로 그은 펜 선(SketchBox)으로. */
+    /** 칸 바탕: 모서리를 비스듬히 자른 로우폴리 칸(PolyBox). radius는 자르는 크기의 기준. */
     fun round(color: Int, radius: Float, stroke: Int = 0, strokeW: Int = 0): android.graphics.drawable.Drawable =
-        if (strokeW > 0) SketchBox(color, radius, stroke, strokeW * 1.35f)
-        else GradientDrawable().apply { setColor(color); cornerRadius = radius }
+        PolyBox(color, radius, stroke, strokeW.toFloat())
 
     fun text(ctx: Context, s: String, size: Float = 15f, color: Int = ON, bold: Boolean = false) = TextView(ctx).apply {
         text = s; textSize = size; setTextColor(color)

@@ -287,9 +287,8 @@ class LibraryActivity : Activity(), Engine.Listener {
             }
             val d = docs[p]
             val on = d.id in selected
-            row.background = if (on) android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = Ui.dp(ctx, 14f); setColor(Ui.SURFACE2); setStroke(Ui.dpi(ctx, 3), Ui.ACCENT)
-            } else Ui.round(Ui.SURFACE, Ui.dp(ctx, 14f), Ui.LINE, Ui.dpi(ctx, 1))
+            row.background = if (on) Ui.round(Ui.SURFACE2, Ui.dp(ctx, 14f), Ui.ACCENT, Ui.dpi(ctx, 3))
+            else Ui.round(Ui.SURFACE, Ui.dp(ctx, 14f), Ui.LINE, Ui.dpi(ctx, 1))
             val img = row.getChildAt(0) as ImageView
             val texts = row.getChildAt(1) as LinearLayout
             (texts.getChildAt(0) as TextView).text = d.title

@@ -44,12 +44,22 @@ object Saver {
         Triple("diag", R.drawable.ic_science, "진단 묶음"),
     )
 
+    /** 종류마다 한두 줄 설명(PDF는 누구나 알아서 뺀다). 저장 창에서 고른 것은 진하게 보인다. */
+    val DESC = mapOf(
+        "ori" to "찍은 사진 그대로(JPG). 종이 밖 책상까지 다 나오고, 펴거나 고치지 않은 원래 사진입니다.",
+        "scn" to "종이만 잘라 반듯하게 펴고 그늘·얼룩을 고른 사진(JPG). 스캐너로 긁은 것처럼 보이지만 글자는 그림이라 고칠 수 없습니다.",
+        "rec_svg" to "글자는 글꼴 글자로, 선·도형은 도형으로 다시 그린 벡터 그림(SVG). 아무리 키워도 깨지지 않고, " +
+            "잉크스케이프·일러스트레이터·피그마에서 열어 글자와 도형을 하나씩 고칠 수 있습니다. 웹 브라우저로도 열립니다.",
+        "rec_png" to "다시 그린 결과를 그림 한 장으로(PNG). 어느 앱에서나 열리고 깔끔하지만, 크게 키우면 흐려지고 고칠 수는 없습니다.",
+        "diag" to "인식이 이상할 때 고치는 데 쓰는 파일 묶음(ZIP: 사진·중간 결과·기록). 드라이브 등으로 보내 주면 원인을 찾을 수 있습니다.",
+    )
+
     /** 저장 창: 이름·종류·범위를 고르고 저장하거나 공유한다. */
     fun dialog(a: Activity, doc: Doc, current: Int, beforeWork: () -> Unit = {}) {
         val ctx: Context = a
         val box = Ui.col(ctx).apply { setPadding(Ui.dpi(ctx, 20), Ui.dpi(ctx, 8), Ui.dpi(ctx, 20), 0) }
         val name = EditText(ctx).apply {
-            setText(Settings.saveName(ctx).ifEmpty { Store.fileName(doc.title).replace(" ", "_") })
+            setText(Store.fileName(doc.title).replace(" ", "_"))   // 언제나 이 문서의 이름(사진·PDF를 불러왔으면 그 파일 이름)
             hint = "파일 이름"
             isSingleLine = true
         }
@@ -59,12 +69,21 @@ object Saver {
         val tiles = Ui.row(ctx)
         val preview = Ui.text(ctx, "", 12f, Ui.DIM).apply { setPadding(0, Ui.dpi(ctx, 6), 0, 0) }
         var all = false
+        val descBox = Ui.col(ctx).apply { setPadding(0, Ui.dpi(ctx, 6), 0, 0) }
+        val descViews = KINDS.filter { it.first in DESC }.associate { (k, _, label) ->
+            k to Ui.text(ctx, "$label — ${DESC[k]}", 12f, Ui.DIM).apply { setPadding(0, Ui.dpi(ctx, 3), 0, Ui.dpi(ctx, 3)) }
+        }
+        descViews.values.forEach { descBox.addView(it) }
         fun names(): List<String> {
             val base = clean(name.text.toString())
             val pages = if (all) doc.pages.indices.toList() else listOf(current)
             return plan(doc, pages, kinds, base).map { it.second }
         }
         fun refresh() {
+            for ((k, v) in descViews) {   // 고른 종류의 설명은 진하게
+                v.setTextColor(if (k in kinds) Ui.ON else Ui.DIM)
+                v.alpha = if (k in kinds) 1f else 0.75f
+            }
             val n = names()
             preview.text = if (n.isEmpty()) "저장할 것을 골라 주세요" else
                 n.take(4).joinToString("\n") + if (n.size > 4) "\n… 모두 ${n.size}개" else ""
@@ -79,6 +98,7 @@ object Saver {
         }
         box.addView(Ui.text(ctx, "무엇을", 13f, Ui.DIM).apply { setPadding(0, Ui.dpi(ctx, 10), 0, Ui.dpi(ctx, 4)) })
         box.addView(HorizontalScrollView(ctx).apply { addView(tiles); isHorizontalScrollBarEnabled = false })
+        box.addView(descBox)
         val scope = Ui.row(ctx).apply { setPadding(0, Ui.dpi(ctx, 10), 0, 0) }
         lateinit var c1: android.widget.Button
         lateinit var c2: android.widget.Button
@@ -169,7 +189,6 @@ object Saver {
 
     private fun go(a: Activity, doc: Doc, current: Int, all: Boolean, kinds: Set<String>, base: String, share: Boolean,
                    beforeWork: () -> Unit) {
-        Settings.setSaveName(a, base)
         Settings.setSaveKinds(a, kinds)
         val pages = if (all) doc.pages.indices.toList() else listOf(current)
         val plan = plan(doc, pages, kinds, base)

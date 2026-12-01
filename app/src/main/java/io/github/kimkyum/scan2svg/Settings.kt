@@ -26,8 +26,13 @@ object Settings {
     fun saveKinds(ctx: Context): Set<String> = pr(ctx).getStringSet("save_kinds", setOf("rec_svg")) ?: setOf("rec_svg")
     fun setSaveKinds(ctx: Context, v: Set<String>) = pr(ctx).edit().putStringSet("save_kinds", v).apply()
 
+    /** 종이를 A4 비율로 펴기: 잰 비율이 A4에 가까우면 A4(1:1.414)로 맞춘다. 끄면 언제나 잰 비율 그대로 */
+    fun paperA4(ctx: Context) = pr(ctx).getBoolean("paper_a4", true)
+    fun setPaperA4(ctx: Context, v: Boolean) = pr(ctx).edit().putBoolean("paper_a4", v).apply()
+
     fun options(ctx: Context): String = JSONObject()
         .put("fallback_font", fallbackFont(ctx))
         .put("context_check", contextCheck(ctx))
+        .put("paper_a4", paperA4(ctx))
         .toString()
 }

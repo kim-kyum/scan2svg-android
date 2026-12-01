@@ -70,6 +70,7 @@ def _options(opts):
         o = {}
     S.FALLBACK_FONT = bool(o.get("fallback_font", True))
     S.CONTEXT_CHECK = bool(o.get("context_check", True))
+    S.PAPER_A4 = bool(o.get("paper_a4", True))
     return o
 
 
