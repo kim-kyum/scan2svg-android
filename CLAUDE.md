@@ -195,6 +195,17 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
 - 2026-12-01 0.1.1025 (사용자: "로고에서 종이 자체도 배경이랑 색이 대비되면 좋겠다" → 배합 시안 6개 중 **2번**):
   `dev/make_icon.py`가 아이콘 바탕색과 종이(톤 0) 색을 따로 정함(`SCHEMES`, 고른 것 `USE`). 낮: 바탕 #D9CCB0(진한 베이지) + 종이 #FBF8F2,
   다크: 바탕 #1C1C1C + 종이 #3B372F(짙은 회갈색) + 샤프 베이지. 배합 시안 다시 보기: `python dev/make_icon.py --sheet <png>`.
+- 2026-12-01 0.1.1026 (진단 diag10 예시 전단·diag11 고급지구과학 — `D:\AndroidBuild\diag10~11`):
+  - **글꼴 나무가 놓친 글꼴 줍기**: tree_scan 끝에 상위 3개와 지문이 가장 가까운 10개씩 더 견줌(beam 3→4). 'Science Club…'이 Raleway 0.889 → Poppins Medium 0.981.
+  - **파일 이름 띄어쓰기**(`_fix_code_spacing`, 글꼴 맞추기 전): 'scan2svg .py'·'photo. jpg'·'photo.j pg' → 붙임(아는 확장자/점 뒤 1~4글자). 코드 줄 0.627 → 0.936.
+    대체 글꼴 단계의 띄어쓰기 빼기도 3글자 조각·점으로 시작/끝나는 조각까지.
+  - **도형**: 글자를 뺀 작은 구멍들은 메우고 맞춤, 아주 굵은 띠(두께 > 20u)는 선 후보에서 뺌, 둥근 네모 반지름은 몇 가지를 그려 보고 고름
+    → 노란 '문의' 칸이 둥근 네모로. 반지름이 짧은 변의 1/4 넘는 '직사각형'은 덤·낮은 기준 없음 → 행성 반원 지붕이 둥근 네모로 삐져나가던 것 해결.
+  - **원본 잘라 두기**(`CROP_ORIGINAL`, prepare): quad.txt가 있고 처음 변환이면 사각형 둘레(5% 여유)만 src.jpg로(전체는 src_full.jpg, 지우지 않음),
+    merged.jpg도 같게, `crop.txt`("x0 y0 원래폭 원래높이 초점px")와 잘라 낸 그림 기준 quad.txt(회전 0)를 씀. 원근 계산(true_aspect, page3d.fit)은
+    `PRINCIPAL`(원래 사진 가운데)·`FULL_MAX`로 → 다시 변환해도 결과 같음(diag11 두 번 돌려 차이 평균 2).
+  - **카메라**: 자동 찍기 단추를 칠한 단추로(왼쪽 아래 "자동 찍기: 켬/끔"), 설정에 '카메라 자동 찍기'(`auto_shoot`)·'소리 없이 찍기'(`silent_shot`, 끄면
+    ImageCapture 최고 화질 + quad.txt도 저장). 종이가 화면의 22% 미만이면 "더 가까이" 안내(diag11은 종이가 사진 폭의 30% — 글자 13px).
 - **PC에서 글자까지 시험**: Tesseract 대신 Windows 내장 OCR(한국어)로 `D:\AndroidBuild\dev_local\run_winocr.py <사진> <출력>`(앱 글꼴만 씀).
   ML Kit와 결과가 달라 글자 정확도는 기기에서 확인해야 한다
 - 실제 문제지 사진에서 인식이 아직 많이 부족하다(기울인 수식 글자 A·B가 섞인 줄, 연필 손글씨)

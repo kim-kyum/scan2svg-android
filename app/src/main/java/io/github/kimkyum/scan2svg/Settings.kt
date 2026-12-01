@@ -19,6 +19,14 @@ object Settings {
     fun cameraLoop(ctx: Context) = pr(ctx).getBoolean("camera_loop", true)
     fun setCameraLoop(ctx: Context, v: Boolean) = pr(ctx).edit().putBoolean("camera_loop", v).apply()
 
+    /** 카메라: 종이가 가만히 잡히면 저절로 찍는다 */
+    fun autoShoot(ctx: Context) = pr(ctx).getBoolean("auto_shoot", true)
+    fun setAutoShoot(ctx: Context, v: Boolean) = pr(ctx).edit().putBoolean("auto_shoot", v).apply()
+
+    /** 카메라: 소리 없이 찍기(영상에서 12장을 떼어 합침). 끄면 카메라의 사진 찍기(셔터 소리가 나지만 화질이 더 좋다) */
+    fun silentShot(ctx: Context) = pr(ctx).getBoolean("silent_shot", true)
+    fun setSilentShot(ctx: Context, v: Boolean) = pr(ctx).edit().putBoolean("silent_shot", v).apply()
+
     /** 저장 파일 이름의 앞부분(마지막에 쓴 것) */
     fun saveName(ctx: Context) = pr(ctx).getString("save_name", "") ?: ""
     fun setSaveName(ctx: Context, v: String) = pr(ctx).edit().putString("save_name", v).apply()

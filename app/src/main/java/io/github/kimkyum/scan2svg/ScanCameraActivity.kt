@@ -46,6 +46,8 @@ class ScanCameraActivity : ComponentActivity() {
     private val analysisPool = Executors.newSingleThreadExecutor()
     private val shots = ArrayList<String>()
     private var auto = true
+    private var silent = true   // 설정 '소리 없이 찍기'
+    @Volatile private var lastRot = 0   // 분석 영상의 회전(센서 → 화면). 사진 찍기 때 quad.txt에 함께 적는다
     private var busy = false
 
     // 안정 판단: 최근 모서리들
@@ -57,7 +59,8 @@ class ScanCameraActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Ui.applyTheme(this)
         window.statusBarColor = Color.BLACK
-        auto = getPreferences(MODE_PRIVATE).getBoolean("auto", true)
+        auto = Settings.autoShoot(this)
+        silent = Settings.silentShot(this)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
         root.addView(preview, FrameLayout.LayoutParams(-1, -1))
@@ -75,12 +78,16 @@ class ScanCameraActivity : ComponentActivity() {
             setBackgroundColor(0xCC1C1C1C.toInt())
             setPadding(Ui.dpi(context, 16), Ui.dpi(context, 12), Ui.dpi(context, 16), Ui.dpi(context, 20))
         }
+        // 자동 찍기 켜고 끄기: 눈에 띄는 단추(켜면 베이지로 칠함). 설정 창의 '카메라 자동 찍기'와 같은 값
         autoBtn = Ui.text(this, "", 15f, CAM_INK, bold = true).apply {
-            setPadding(Ui.dpi(context, 12), Ui.dpi(context, 10), Ui.dpi(context, 12), Ui.dpi(context, 10))
-            setOnClickListener { auto = !auto; getPreferences(MODE_PRIVATE).edit().putBoolean("auto", auto).apply(); showAuto() }
+            gravity = Gravity.CENTER
+            setPadding(Ui.dpi(context, 14), Ui.dpi(context, 10), Ui.dpi(context, 14), Ui.dpi(context, 10))
+            setOnClickListener { auto = !auto; Settings.setAutoShoot(this@ScanCameraActivity, auto); showAuto() }
         }
         showAuto()
-        bottom.addView(autoBtn, LinearLayout.LayoutParams(0, -2, 1f))
+        bottom.addView(LinearLayout(this).apply {
+            addView(autoBtn, LinearLayout.LayoutParams(-2, -2))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         val shutter = View(this).apply {
             // 셔터: 베이지 팔각형(로우폴리 면) + 짙은 테두리(아이콘과 같은 느낌)
             background = Ui.PolyBox(CAM_INK, 999f, 0xFF1C1C1C.toInt(), Ui.dp(context, 3.5f))
@@ -106,7 +113,11 @@ class ScanCameraActivity : ComponentActivity() {
         else requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
     }
 
-    private fun showAuto() { autoBtn.text = if (auto) "자동 찍기 켬" else "자동 찍기 끔" }
+    private fun showAuto() {
+        autoBtn.text = if (auto) "자동 찍기: 켬" else "자동 찍기: 끔"
+        autoBtn.setTextColor(if (auto) 0xFF1C1C1C.toInt() else CAM_INK)
+        autoBtn.background = Ui.round(if (auto) CAM_INK else 0x00000000, Ui.dp(this, 18f), CAM_INK, Ui.dpi(this, 2))
+    }
 
     private fun updateCount() { countView.text = if (shots.isEmpty()) "닫기" else "완료 (${shots.size}장) ✓" }
 
@@ -129,7 +140,7 @@ class ScanCameraActivity : ComponentActivity() {
                     .setResolutionStrategy(androidx.camera.core.resolutionselector.ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
                     .build()
                 provider.unbindAll()
-                if (SILENT) {
+                if (silent) {
                     // 소리 없이 찍기: 한국에서 산 폰은 '사진 찍기'에 셔터 소리가 시스템에서 강제로 난다.
                     // 그래서 사진 찍기 대신, 카메라가 계속 보내는 영상(가장 큰 크기)에서 한 장을 떼어 JPEG로 저장한다
                     val an = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -195,6 +206,7 @@ class ScanCameraActivity : ComponentActivity() {
     private fun analyze(img: ImageProxy) {
         try {
             val rot = img.imageInfo.rotationDegrees
+            lastRot = rot
             val bf = burstFile
             if (bf != null) {
                 // 여러 장 찍는 동안에는 종이 찾기를 쉬고 영상을 빠짐없이 받는다(이어진 장일수록 서로 잘 맞는다)
@@ -295,9 +307,15 @@ class ScanCameraActivity : ComponentActivity() {
         val moved = (0 until 8).maxOf { abs(first[it] - pts[it]) } / size
         val steady = recent.size >= 10 && moved < 0.012f
         overlay.steady = steady
+        // 종이가 화면의 몇 %를 차지하나(신발끈 공식). 작으면 글자 한 자가 몇 화소밖에 안 돼 인식이 크게 나빠진다
+        val area = abs((0 until 4).sumOf { k ->
+            val j = (k + 1) % 4
+            (pts[2 * k] * pts[2 * j + 1] - pts[2 * j] * pts[2 * k + 1]).toDouble()
+        }) / 2 / max(1f, overlay.width.toFloat() * overlay.height)
         hint.text = when {
             busy -> "찍는 중…"
             edge -> "종이가 화면 밖으로 나갔어요 — 조금 멀리"
+            area < 0.22 -> "종이가 작게 보여요 — 더 가까이 대면 글자가 선명해져요"
             steady && auto -> "찍어요!"
             auto -> "가만히 들고 있어요…"
             else -> "아래 단추로 찍으세요"
@@ -320,7 +338,7 @@ class ScanCameraActivity : ComponentActivity() {
     private fun shoot() {
         if (busy) return
         val f = File(File(cacheDir, "camera").apply { mkdirs() }, "scan_${System.currentTimeMillis()}.jpg")
-        if (SILENT) {  // 종이 가운데에 초점을 맞춘 뒤, 이어지는 영상 여러 장을 저장한다(소리 없음)
+        if (silent) {  // 종이 가운데에 초점을 맞춘 뒤, 이어지는 영상 여러 장을 저장한다(소리 없음)
             busy = true
             hint.text = "찍는 중… 가만히 들고 있어요"
             var started = false
@@ -354,8 +372,16 @@ class ScanCameraActivity : ComponentActivity() {
         val cap = capture ?: return
         busy = true
         overlay.flash()
+        // 화면에 보여 준 종이 사각형도 함께 남긴다(무음 찍기와 같은 quad.txt: 엔진이 이 사각형대로 잘라 편다)
+        val bq = if (System.currentTimeMillis() - shownAt < 2500) shownQ?.copyOf() else null
+        val qRot = lastRot
         cap.takePicture(ImageCapture.OutputFileOptions.Builder(f).build(), androidx.core.content.ContextCompat.getMainExecutor(this@ScanCameraActivity), object : ImageCapture.OnImageSavedCallback {
-            override fun onImageSaved(o: ImageCapture.OutputFileResults) = onSaved(f)
+            override fun onImageSaved(o: ImageCapture.OutputFileResults) {
+                if (bq != null) try {
+                    File(f.parentFile, f.nameWithoutExtension + "_quad.txt").writeText("$qRot " + bq.joinToString(" "))
+                } catch (_: Throwable) {}
+                onSaved(f)
+            }
 
             override fun onError(e: ImageCaptureException) {
                 busy = false
@@ -410,8 +436,6 @@ class ScanCameraActivity : ComponentActivity() {
         /** 카메라 화면은 늘 어둡게: 아이콘 다크 모드판처럼 짙은 회색 + 베이지 펜 */
         val CAM_INK = 0xFFE8DDC7.toInt()
         const val EXTRA_FILES = "files"
-        /** 소리 없이 찍기(카메라 영상에서 한 장). false면 보통 사진 찍기(셔터 소리가 날 수 있다) */
-        const val SILENT = true
         /** 무음 찍기 때 이어서 떼어 낼 영상 장수(엔진이 맞춰 겹쳐 합친다 — 폰 카메라의 여러 장 합성과 같은 원리, 장수도 비슷하게) */
         const val BURST = 12
     }

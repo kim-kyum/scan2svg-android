@@ -576,7 +576,7 @@ def true_aspect(quad, shape, f=None):
     f(px)가 없으면 사각형에서 어림하고, 믿을 만하지 않으면 None."""
     try:
         h, w = shape[:2]
-        c = np.array([w / 2.0, h / 2.0])
+        c = np.array(PRINCIPAL if PRINCIPAL is not None else (w / 2.0, h / 2.0))   # 잘라 낸 원본이면 원래 사진의 가운데
         tl, tr, br, bl = [np.r_[np.asarray(p, np.float64) - c, 1.0] for p in quad]
         m1, m2, m3, m4 = tl, tr, bl, br
         k2 = np.dot(np.cross(m1, m4), m3) / np.dot(np.cross(m2, m4), m3)
@@ -2912,11 +2912,12 @@ def font_tree(faces, kind):
     for i in pool:
         X[i] = sigs[i]
     t = _build_tree(pool, X)
+    t["X"], t["pool"] = X, np.asarray(pool)
     _TREE_CACHE[key] = t
     return t
 
 
-def tree_scan(fit, faces, tree, allowed, adj, beam=3):
+def tree_scan(fit, faces, tree, allowed, adj, beam=4, near=10):
     """나무를 위에서부터 내려가며 비교: 마디마다 대표 글꼴(허용된 것 중 가운데에 가장 가까운 것)만 그려 보고
     점수가 높은 마디 beam개로만 내려간다. 잎에서는 모두 견준다. 돌려주는 값: [(점수, 글꼴)…], 비교 횟수."""
     scored = {}
@@ -2943,8 +2944,39 @@ def tree_scan(fit, faces, tree, allowed, adj, beam=3):
             opts.sort(key=lambda t: -t[0])
             nxt += [kid for _, kid in opts[:beam]]
         frontier = nxt
+    # 가지 경계에서 놓친 글꼴 줍기: 지금까지 상위 3개와 생김새(지문)가 가장 가까운 글꼴 near개씩도 견준다
+    # (Poppins가 다른 가지로 갈라져 Raleway에 졌던 일 — diag10)
+    X, pool = tree.get("X"), tree.get("pool")
+    if X is not None and pool is not None and len(pool):
+        top = sorted(scored.items(), key=lambda kv: -kv[1])[:3]
+        for i, _ in top:
+            d = ((X[pool] - X[i]) ** 2).sum(1)
+            k = 0
+            for j in pool[np.argsort(d)]:
+                j = int(j)
+                if j == i or faces[j] not in allowed:
+                    continue
+                score(j)
+                k += 1
+                if k >= near:
+                    break
     out = sorted(((s, faces[i]) for i, s in scored.items()), key=lambda t: -t[0])
     return out, len(scored)
+
+
+_EXT = ("jpg|jpeg|png|gif|svg|pdf|py|txt|md|html|htm|css|js|ts|json|csv|xml|zip|docx|xlsx|pptx|hwp|c|h|cpp|java|kt|sh|exe|apk")
+
+
+def _fix_code_spacing(t):
+    """로마자·코드 줄에서 OCR이 파일 이름 안에 넣은 띄어쓰기를 뺀다: 'scan2svg .py' → 'scan2svg.py',
+    'photo. jpg'·'photo.j pg' → 'photo.jpg'. 아는 확장자이거나 점 뒤가 1~4글자일 때만(영어 문장의 '. 다음 문장'은 그대로)."""
+    if not t or sum(ch.isascii() for ch in t) < 0.9 * len(t):
+        return t
+    t2 = re.sub(r"(\w) \.([A-Za-z0-9]{1,4})(?=\s|$)", r"\1.\2", t)
+    t2 = re.sub(rf"(\w)\. ?({_EXT})(?=\s|$)", r"\1.\2", t2, flags=re.I)
+    t2 = re.sub(r"(\w)\.([a-z]) ([a-z]{1,3})(?=\s|$)",
+                lambda m: f"{m.group(1)}.{m.group(2)}{m.group(3)}" if re.fullmatch(_EXT, m.group(2) + m.group(3), re.I) else m.group(0), t2)
+    return t2
 
 
 def match_fonts(fits, faces, stats, blur=None):
@@ -2955,6 +2987,11 @@ def match_fonts(fits, faces, stats, blur=None):
     """
     global DOC_REGION
     t0 = time.time()
+    for f in fits:   # 파일 이름 속 엉뚱한 띄어쓰기는 글꼴을 견주기 전에 뺀다(고정폭 글꼴에서는 한 칸이 밀려 점수가 크게 깎인다)
+        t2 = _fix_code_spacing(f.text)
+        if t2 != f.text:
+            log(f"    띄어쓰기 고침(파일 이름): {f.text!r} → {t2!r}")
+            f.set_words(t2.split(" "))
     need = [scripts_of(f.text) for f in fits]
     seen_scripts = set().union(*need) if need else set()
     DOC_REGION = next((REGION[s] for s in ("hangul", "kana") if s in seen_scripts), None)
@@ -3922,6 +3959,12 @@ def fit_primitive(M, u):
     Ao = int(filled.sum())
     hn, hcc, hst, _ = cv2.connectedComponentsWithStats(filled & (1 - M), 4)
     holes = [hst[i] for i in range(1, hn) if hst[i][4] >= max(6, 0.004 * Ao)]
+    # 글자를 뺀 자국(색 칸 안의 글자 모양 구멍들): 작은 구멍 여럿은 메우고 맞춘다. 안 메우면 구멍 사이 띠를 '굵은 선'으로
+    # 잘못 맞춰 둥근 모서리 칸이 각진 띠가 된다(diag10 노란 '문의' 칸)
+    if holes and all(h_[4] < 0.03 * Ao for h_ in holes) and sum(h_[4] for h_ in holes) < 0.3 * Ao:
+        M = filled.copy()
+        A = Ao
+        holes = []
     cands = []
 
     def r_of():
@@ -3931,7 +3974,8 @@ def fit_primitive(M, u):
     if not holes:
         (cx, cy), (rw, rh), ang = cv2.minAreaRect(cnt)
         lng, sht = max(rw, rh) + 1, min(rw, rh) + 1
-        if lng >= 5 * sht and lng >= 10 * u and A >= 0.75 * lng * sht:
+        # 아주 굵은 띠(두께가 글자 높이쯤 넘음)는 선이 아니라 칸이다 — 선 후보에서 뺀다(노란 '문의' 칸이 각진 띠가 됐다)
+        if lng >= 5 * sht and lng >= 10 * u and A >= 0.75 * lng * sht and sht <= max(8.0, 20 * u):
             th = math.radians(ang if rw >= rh else ang + 90)
             dx, dy = math.cos(th) * lng / 2, math.sin(th) * lng / 2
             sw = A / lng
@@ -3970,15 +4014,24 @@ def fit_primitive(M, u):
     best = None
     for el in cands:
         ag, iou = _agree(M, (shape_mask(el, M.shape) >= 128).astype(np.uint8))
+        if el["type"] == "rect" and el.get("rx", 0) > 0 and not el.get("stroke"):
+            # 둥근 모서리 반지름은 넓이로 어림하면 테두리가 거칠 때 크게 나온다 → 몇 가지를 그려 보고 가장 잘 맞는 것으로
+            for fct in (0.3, 0.45, 0.6, 0.75, 0.9):
+                e2 = dict(el, rx=el["rx"] * fct)
+                a2, i2 = _agree(M, (shape_mask(e2, M.shape) >= 128).astype(np.uint8))
+                if i2 > iou:
+                    el, ag, iou = e2, a2, i2
         # 웬만한 도형은 직사각형으로: 직사각형은 조금 덜 맞아도 받고, 비슷하면 직사각형을 고른다
-        is_rect = el["type"] == "rect"
+        # 모서리가 아주 둥근 '직사각형'(반지름이 짧은 변의 4분의 1 넘음)은 사실상 덩어리 — 덤도 없고 기준도 다른 도형과 같게
+        # (행성의 반원 지붕이 둥근 네모로 맞춰져 모서리가 원 밖으로 삐져나왔다 — diag10)
+        is_rect = el["type"] == "rect" and el.get("rx", 0) <= 0.25 * min(el["w"], el["h"])
         thr = (0.88 if is_rect else 0.93) if el.get("stroke") else (0.94 if is_rect else 0.965)
         key = iou + (0.015 if is_rect else 0.0)
         if ag >= thr and (best is None or key > best[0]):
             best = (key, el)
     if best:
         iou, el = best
-        if el["type"] == "rect":
+        if el["type"] == "rect" and el.get("rx", 0) <= 0.25 * min(el["w"], el["h"]):
             iou -= 0.015   # 고를 때 준 덤은 빼고 모서리 반지름을 견준다
         if el["type"] == "ellipse" and abs(el["rx"] - el["ry"]) < 0.08 * max(el["rx"], el["ry"]):
             # 이심률이 낮은 타원은 거의 다 원이다(사진의 원근으로 조금 눌린 원): 원으로, 회전은 의미 없다
@@ -4635,10 +4688,25 @@ def prepare(src, max_side=2400, do_rectify=True):
     if img is None:
         raise SystemExit(f"이미지를 열 수 없습니다: {src}")
     img = merge_burst(img, src)
-    global FOCAL_HINT, QUAD_HINT
-    FOCAL_HINT = _focal_px(src, img.shape)
+    global FOCAL_HINT, QUAD_HINT, PRINCIPAL, FULL_MAX
+    PRINCIPAL = FULL_MAX = None
+    ci = _load_crop(src)
+    if ci is not None:   # 이미 종이 둘레만 잘라 둔 원본: 초점거리·광축(렌즈 가운데)은 잘라 내기 전 사진 기준으로
+        X0, Y0, W0, H0, f0 = ci
+        FOCAL_HINT = f0 if f0 > 0 else None
+        PRINCIPAL, FULL_MAX = (W0 / 2.0 - X0, H0 / 2.0 - Y0), float(max(W0, H0))
+    else:
+        FOCAL_HINT = _focal_px(src, img.shape)
     QUAD_HINT = _load_quad_hint(src, img.shape) if do_rectify else None
-    page, page_mm, found = rectify_auto(img, max_side) if do_rectify else (None, None, False)
+    if do_rectify and CROP_ORIGINAL and ci is None and QUAD_HINT is not None:
+        try:
+            img, QUAD_HINT = _crop_to_hint(src, img, QUAD_HINT)
+        except Exception as e:
+            log(f"    (원본 잘라 두기 실패: {e})")
+    try:
+        page, page_mm, found = rectify_auto(img, max_side) if do_rectify else (None, None, False)
+    finally:
+        PRINCIPAL = FULL_MAX = None   # 카메라 화면의 종이 찾기(같은 파이썬)에 남지 않게
     if page is None:
         k = min(1.0, max_side / max(img.shape[:2]))
         page, page_mm = (cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else img), None
@@ -5111,6 +5179,57 @@ def trim_to_paper(page):
 QUAD_HINT = None  # 카메라 화면에 보였던 종이 사각형(이 그림의 px, TL·TR·BR·BL). prepare가 quad.txt에서 읽는다
 
 
+CROP_ORIGINAL = True  # 카메라로 찍은 쪽: 화면에 보였던 종이 사각형 둘레만 잘라 원본(src.jpg)으로 삼는다(전체는 src_full.jpg)
+PRINCIPAL = None      # 잘라 낸 원본에서 광축(렌즈 가운데)의 위치(px). None이면 그림 가운데
+FULL_MAX = None       # 잘라 내기 전 사진의 긴 변(px). 초점거리를 모를 때 어림에 쓴다
+
+
+def _load_crop(src):
+    """crop.txt("x0 y0 원래폭 원래높이 초점거리px") → 값 다섯 개, 없으면 None."""
+    p = os.path.join(os.path.dirname(os.path.abspath(src)), "crop.txt")
+    try:
+        v = [float(t) for t in open(p, encoding="utf-8").read().split()]
+        return tuple(v) if len(v) == 5 else None
+    except Exception:
+        return None
+
+
+def _crop_to_hint(src, img, quad):
+    """종이 사각형 둘레(5% 여유)만 잘라 src.jpg로 쓴다. 사진 전체는 src_full.jpg로 남기고, 잘라 낸 자리·초점거리는
+    crop.txt에, 사각형은 잘라 낸 그림 기준의 quad.txt(회전 0)로 다시 쓴다. 돌려주는 값: (잘라 낸 그림, 그 안의 사각형)."""
+    h, w = img.shape[:2]
+    q = np.asarray(quad, np.float64)
+    (x0, y0), (x1, y1) = q.min(0), q.max(0)
+    m = 0.05 * max(x1 - x0, y1 - y0)
+    X0, Y0 = max(0, int(x0 - m)), max(0, int(y0 - m))
+    X1, Y1 = min(w, int(math.ceil(x1 + m))), min(h, int(math.ceil(y1 + m)))
+    if (X1 - X0) * (Y1 - Y0) > 0.75 * w * h:   # 종이가 사진을 거의 채움 → 자를 것이 없다
+        return img, quad
+    global PRINCIPAL
+    crop = np.ascontiguousarray(img[Y0:Y1, X0:X1])
+    d = os.path.dirname(os.path.abspath(src))
+    full = os.path.join(d, "src_full.jpg")
+    if not os.path.exists(full):
+        os.replace(src, full)                  # 처음 찍은 사진 전체는 지우지 않고 따로 둔다
+    tmp = os.path.join(d, ".src_crop.jpg")
+    cv2.imwrite(tmp, crop, [cv2.IMWRITE_JPEG_QUALITY, 95])
+    os.replace(tmp, src)
+    mp = os.path.join(d, "merged.jpg")
+    if os.path.isfile(mp):                     # 다시 변환할 때 merge_burst가 쓰는 합친 그림도 같은 자리로
+        cv2.imwrite(tmp, crop, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        os.replace(tmp, mp)
+    with open(os.path.join(d, "crop.txt"), "w", encoding="utf-8") as fh:
+        fh.write(f"{X0} {Y0} {w} {h} {FOCAL_HINT or 0:.2f}")
+    q2 = q - np.array([X0, Y0], np.float64)
+    cw, ch = X1 - X0, Y1 - Y0
+    with open(os.path.join(d, "quad.txt"), "w", encoding="utf-8") as fh:
+        fh.write("0 " + " ".join(f"{x / cw:.6f} {y / ch:.6f}" for x, y in q2))
+    global FULL_MAX
+    PRINCIPAL, FULL_MAX = (w / 2.0 - X0, h / 2.0 - Y0), float(max(w, h))
+    log(f"    원본을 종이 둘레로 잘라 둠: {w}x{h} → {cw}x{ch} (사진 전체는 src_full.jpg)")
+    return crop, q2.astype(np.float32)
+
+
 def _load_quad_hint(src, shape):
     """quad.txt("회전 x0 y0 … x3 y3", 센서 방향 0..1) → 이 그림(회전 적용된) 좌표의 사각형. 없거나 이상하면 None."""
     p = os.path.join(os.path.dirname(os.path.abspath(src)), "quad.txt")
@@ -5329,7 +5448,7 @@ def rectify_3d(img, quad, page0, max_side=2400):
         return p[:, :2] / p[:, 2:3]
     htr = [back(t) for t in htr]
     vtr = [back(t) for t in vtr]
-    res = page3d.fit(img.shape, quad, edges, htr, vtr, f0=FOCAL_HINT, log=log)
+    res = page3d.fit(img.shape, quad, edges, htr, vtr, f0=FOCAL_HINT, log=log, c0=PRINCIPAL, full_max=FULL_MAX)
     if res is None:
         return None
     # 쓰는 때: (가) 눈에 띄게 휘었고(활꼴 높이 0.4% 넘음) 휜 모델이 근거를 평면보다 잘 설명할 때,
@@ -5602,7 +5721,8 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
             variants = [f.text]
             if ascii_line:
                 tk = f.text.split(" ")
-                idx = [j for j in range(len(tk) - 1) if (len(tk[j]) <= 2 or len(tk[j + 1]) <= 2)
+                idx = [j for j in range(len(tk) - 1) if (len(tk[j]) <= 3 or len(tk[j + 1]) <= 3
+                                                         or tk[j + 1].startswith(".") or tk[j].endswith("."))
                        and not tk[j + 1].startswith("-") and not tk[j].startswith("-")]   # -o 같은 옵션은 그대로
                 for j in idx[:4]:
                     variants.append(" ".join(tk[:j] + [tk[j] + tk[j + 1]] + tk[j + 2:]))

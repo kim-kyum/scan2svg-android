@@ -203,11 +203,12 @@ def edge_points(gray, quad, n=90, rfrac=0.035):
     return out
 
 
-def fit(img_shape, quad, edges, htr, vtr, f0=None, log=print):
-    """모델을 맞춘다. 돌려주는 값: dict(model, ext=(Xl, Xr, Yt, Yb), curved=휜 정도(종이 폭 대비), cost들) 또는 None."""
+def fit(img_shape, quad, edges, htr, vtr, f0=None, log=print, c0=None, full_max=None):
+    """모델을 맞춘다. 돌려주는 값: dict(model, ext=(Xl, Xr, Yt, Yb), curved=휜 정도(종이 폭 대비), cost들) 또는 None.
+    c0: 광축 위치(px, 잘라 낸 원본이면 원래 사진의 가운데). full_max: 잘라 내기 전 사진의 긴 변(초점거리 어림용)."""
     H, W = img_shape[:2]
-    cx, cy = W / 2.0, H / 2.0
-    f0 = f0 or 0.8 * max(W, H)
+    cx, cy = c0 if c0 is not None else (W / 2.0, H / 2.0)
+    f0 = f0 or 0.8 * (full_max or max(W, H))
     tl, tr, br, bl = [np.asarray(q, np.float64) for q in quad]
     wA = (np.linalg.norm(tr - tl) + np.linalg.norm(br - bl)) / 2
     hA = (np.linalg.norm(bl - tl) + np.linalg.norm(br - tr)) / 2
