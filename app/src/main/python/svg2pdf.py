@@ -75,22 +75,46 @@ def _f(v):
 
 
 # ───────────────────────── 글꼴 넣기 ─────────────────────────
+# 고치기 한 번마다 page.pdf를 새로 만드는데, 그때마다 글꼴 파일을 읽고(표 해석) 쓰인 글자만 남기는(subset) 데 대부분의
+# 시간이 들었다(PC 2.3초 중 2초, 기기에서는 10초 넘게). 파이썬은 앱이 켜져 있는 동안 살아 있으므로 둘 다 기억해 둔다:
+#  _FONT_INFO: 글꼴 파일별 cmap·글자 순서·폭 / _EMBED_CACHE: (글꼴, 쓰인 글자 모음)별 넣을 데이터
+# 글자를 옮기거나 지우거나 색만 바꾸는 고치기는 쓰인 글자 모음이 그대로라 다시 subset하지 않는다.
+_FONT_INFO = {}
+_EMBED_CACHE = {}
+_EMBED_MAX = 64
+
+
+def _font_info(face):
+    key = (face.path, getattr(face, "index", 0) or 0)
+    inf = _FONT_INFO.get(key)
+    if inf is None:
+        from fontTools.ttLib import TTFont
+        tt = TTFont(face.path, fontNumber=key[1], lazy=True)
+        order = tt.getGlyphOrder()
+        cff = "CFF " in tt
+        hm = tt["hmtx"].metrics
+        inf = dict(cmap=tt.getBestCmap() or {}, order=order, gid={g: i for i, g in enumerate(order)}, cff=cff,
+                   cid_keyed=cff and hasattr(tt["CFF "].cff.topDictIndex[0], "ROS"), upm=tt["head"].unitsPerEm,
+                   adv={g: m[0] for g, m in hm.items()},
+                   axes=[a.axisTag for a in tt["fvar"].axes] if "fvar" in tt else None)
+        tt.close()
+        if len(_FONT_INFO) > 200:
+            _FONT_INFO.clear()
+        _FONT_INFO[key] = inf
+    return inf
+
+
 class _EmbeddedFont:
     """한 글꼴(면)을 Type0/Identity-H로 넣는다. 쓰인 글자만 남긴다."""
 
     def __init__(self, face, name):
-        from fontTools.ttLib import TTFont
         self.face, self.name = face, name
-        tt = TTFont(face.path, fontNumber=getattr(face, "index", 0) or 0, lazy=True)
+        inf = _font_info(face)
         # 가변 글꼴은 쓰인 글자만 남긴 뒤(embed) 굵기를 고정한다 — 순서를 바꾸면 몇 초씩 걸린다
-        self.var = dict(zip([a.axisTag for a in tt["fvar"].axes], face.var)) if getattr(face, "var", None) and "fvar" in tt else None
-        self.tt = tt
-        self.cmap = tt.getBestCmap() or {}
-        self.order = tt.getGlyphOrder()
-        self.gid = {g: i for i, g in enumerate(self.order)}
-        self.cff = "CFF " in tt
-        self.cid_keyed = self.cff and hasattr(tt["CFF "].cff.topDictIndex[0], "ROS")
-        self.upm = tt["head"].unitsPerEm
+        self.var = dict(zip(inf["axes"], face.var)) if getattr(face, "var", None) and inf["axes"] else None
+        self.tt = None   # 넣을 때(기억해 둔 것이 없을 때만) 연다
+        self.cmap, self.order, self.gid = inf["cmap"], inf["order"], inf["gid"]
+        self.cff, self.cid_keyed, self.upm, self._adv = inf["cff"], inf["cid_keyed"], inf["upm"], inf["adv"]
         self.used = {}  # code -> (glyph name, 글자)
 
     def code(self, ch):
@@ -107,11 +131,13 @@ class _EmbeddedFont:
 
     def advance(self, code):
         g = self.used[code][0]
-        return self.tt["hmtx"][g][0] * 1000.0 / self.upm
+        return self._adv.get(g, 0) * 1000.0 / self.upm
 
-    def embed(self, pdf):
+    def _build(self):
+        """쓰인 글자만 남긴 글꼴 데이터와 PDF에 적을 치수(기억해 두고 다시 쓴다)."""
         from fontTools import subset
-        tt = self.tt
+        from fontTools.ttLib import TTFont
+        tt = TTFont(self.face.path, fontNumber=getattr(self.face, "index", 0) or 0, lazy=True)
         opt = subset.Options()
         opt.retain_gids = not self.cid_keyed
         opt.notdef_outline = True
@@ -127,33 +153,48 @@ class _EmbeddedFont:
             buf = io.BytesIO()
             tt.save(buf)
             buf.seek(0)
-            from fontTools.ttLib import TTFont
             tt = instancer.instantiateVariableFont(TTFont(buf), self.var)
-            self.tt = tt
         buf = io.BytesIO()
         tt.save(buf)
-        data = buf.getvalue()
-
-        ps = re.sub(r"[^A-Za-z0-9\-]", "", (getattr(self.face, "psname", "") or self.face.family)) or "Font"
-        tag = "".join(chr(65 + (hash((ps, self.name, i)) % 26)) for i in range(6))
-        base = f"{tag}+{ps}"
         head, hhea = tt["head"], tt["hhea"]
         os2 = tt["OS/2"] if "OS/2" in tt else None
         k = 1000.0 / self.upm
         cap = getattr(os2, "sCapHeight", 0) if os2 else 0
+        return dict(
+            data=tt.getTableData("CFF ") if self.cff else buf.getvalue(),
+            bbox=f"{_f(head.xMin * k)} {_f(head.yMin * k)} {_f(head.xMax * k)} {_f(head.yMax * k)}",
+            italic=_f(tt["post"].italicAngle), asc=_f(hhea.ascent * k), desc=_f(hhea.descent * k),
+            cap=_f((cap or hhea.ascent) * k),
+            adv={g: tt["hmtx"][g][0] for g, _ in self.used.values() if g in tt["hmtx"].metrics})
+
+    def embed(self, pdf):
+        key = (self.face.path, getattr(self.face, "index", 0) or 0, tuple(self.var.items()) if self.var else None,
+               frozenset(g for g, _ in self.used.values()))
+        b = _EMBED_CACHE.get(key)
+        if b is None:
+            b = self._build()
+            if len(_EMBED_CACHE) >= _EMBED_MAX:
+                _EMBED_CACHE.pop(next(iter(_EMBED_CACHE)))
+            _EMBED_CACHE[key] = b
+        self._adv = dict(self._adv, **b["adv"])   # 가변 글꼴은 굵기를 고정한 뒤의 폭
+        data = b["data"]
+
+        ps = re.sub(r"[^A-Za-z0-9\-]", "", (getattr(self.face, "psname", "") or self.face.family)) or "Font"
+        tag = "".join(chr(65 + (hash((ps, self.name, i)) % 26)) for i in range(6))
+        base = f"{tag}+{ps}"
         flags = 4 | (64 if getattr(self.face, "italic", False) else 0)
         if self.cff:
             # CFF 글꼴은 OpenType 껍데기 없이 CFF 표만 넣는다(CIDFontType0C). 뷰어 호환성이 가장 좋다.
-            ff = pdf.stream(tt.getTableData("CFF "), "/Subtype /CIDFontType0C ")
+            ff = pdf.stream(data, "/Subtype /CIDFontType0C ")
             ffkey = f"/FontFile3 {ff} 0 R"
         else:
             ff = pdf.stream(data, f"/Length1 {len(data)} ")
             ffkey = f"/FontFile2 {ff} 0 R"
         desc = pdf.put(
             f"<< /Type /FontDescriptor /FontName /{base} /Flags {flags} "
-            f"/FontBBox [{_f(head.xMin * k)} {_f(head.yMin * k)} {_f(head.xMax * k)} {_f(head.yMax * k)}] "
-            f"/ItalicAngle {_f(tt['post'].italicAngle)} /Ascent {_f(hhea.ascent * k)} /Descent {_f(hhea.descent * k)} "
-            f"/CapHeight {_f((cap or hhea.ascent) * k)} /StemV 80 {ffkey} >>")
+            f"/FontBBox [{b['bbox']}] "
+            f"/ItalicAngle {b['italic']} /Ascent {b['asc']} /Descent {b['desc']} "
+            f"/CapHeight {b['cap']} /StemV 80 {ffkey} >>")
         codes = sorted(self.used)
         w = " ".join(f"{c} [{_f(self.advance(c))}]" for c in codes)
         if self.cff:

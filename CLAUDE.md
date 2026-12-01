@@ -221,6 +221,13 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
   - **소리 없이 찍기 화질**: 분석 영상에 Camera2Interop — EDGE_MODE_HIGH_QUALITY, NOISE_REDUCTION 가장 약하게(MINIMAL→FAST),
     AE 목표 fps를 30 이상 범위 중 하한이 가장 높은 것(짧은 노출 → 흔들림 흐림↓, 잡음은 12장 겹치기로). 기기에서 아직 확인 못 함.
   - 셔터 소리: 한국 기기에서 사진 찍기(ImageCapture)의 셔터 소리는 시스템이 강제 — 앱에서 줄일 수 없음.
+- 2026-12-01 0.1.1029 (사용자: "직접 만든 가짜 사진만 많이 만들어도 충분", "SVG로 변환한 뒤 고치는 데 너무 오래 걸림"):
+  - **예시 = 가짜 사진 24장**(사용자 문서 사진은 뺌): `dev/tests/make_samples.py [폴더] [장수]`가 앱 글꼴로 11가지 문서(시험지 2단·영어 지문·
+    수학+그래프·코드·슬라이드·손글씨 노트·시간표·신문 3단·도형 모음·영수증·메모지)를 그리고 6가지 상황(책상·흰 바탕·휜 종이·흑백 복사
+    기울어짐·멀리서·화면 캡처)으로 찍은 것처럼 만든다 → `assets/samples`(git에 안 올림, 약 15MB). 예시는 전단 + 24장 = 25쪽.
+  - **고치기 빠르게**: 고칠 때마다 page.pdf를 새로 만들며 글꼴을 다시 읽고 subset하던 것이 대부분(PC 2.3초 중 2초). svg2pdf에
+    `_FONT_INFO`(파일별 cmap·폭)·`_EMBED_CACHE`((글꼴, 쓰인 글자 모음)별 넣을 데이터, 64개) → 같은 쪽 두 번째부터 0.38초.
+    android_main `_faces`도 폴더 목록이 그대로면 기억. 쪽을 열면 `warm_edit`(뒤에서 임시 PDF 한 번)로 첫 고치기도 빠르게.
 - **PC에서 글자까지 시험**: Tesseract 대신 Windows 내장 OCR(한국어)로 `D:\AndroidBuild\dev_local\run_winocr.py <사진> <출력>`(앱 글꼴만 씀).
   ML Kit와 결과가 달라 글자 정확도는 기기에서 확인해야 한다
 - 실제 문제지 사진에서 인식이 아직 많이 부족하다(기울인 수식 글자 A·B가 섞인 줄, 연필 손글씨)

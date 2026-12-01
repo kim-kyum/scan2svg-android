@@ -116,6 +116,13 @@ object Pipeline {
         JSONObject().put("ok", false).put("error", e.toString())
     }
 
+    /** 고치기 준비(뒤에서): 쪽 PDF를 한 번 임시로 만들어 글꼴 자료를 파이썬에 기억시킨다. 실패해도 그만. */
+    fun warmEdit(ctx: Context, pageDir: File) {
+        try {
+            python(ctx).getModule("android_main").callAttr("warm_edit", pageDir.absolutePath, fontDirs(ctx), cacheDir(ctx).absolutePath)
+        } catch (_: Throwable) {}
+    }
+
     /** 앱이 가진 글꼴 모음 이름들 [[이름, [굵기…]], …] */
     fun fontFamilies(ctx: Context): JSONArray = try {
         JSONArray(python(ctx).getModule("android_main").callAttr("font_families", fontDirs(ctx), cacheDir(ctx).absolutePath).toString())

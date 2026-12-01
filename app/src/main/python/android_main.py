@@ -128,9 +128,39 @@ def run(image_path, out_dir, font_dirs, cache_dir, bridge, model_dir="", opts=""
         return json.dumps(dict(ok=False, error=f"{type(e).__name__}: {e}", trace=traceback.format_exc()), ensure_ascii=False)
 
 
+def warm_edit(page_dir, font_dirs, cache_dir):
+    """고치기 준비: result.svg를 임시 PDF로 한 번 만들어 글꼴 자료(svg2pdf의 기억)를 채운다. 첫 고치기가 빨라진다."""
+    try:
+        import svg2pdf
+        svg = os.path.join(str(page_dir), "result.svg")
+        if os.path.isfile(svg):
+            tmp = os.path.join(str(cache_dir), "warm_edit.pdf")
+            svg2pdf.svg_to_pdf(svg, tmp, _faces(font_dirs, cache_dir))
+            os.remove(tmp)
+        return "ok"
+    except BaseException as e:
+        return f"{type(e).__name__}: {e}"
+
+
+_FACES = {}
+
+
 def _faces(font_dirs, cache_dir):
+    """글꼴 목록. 고치기마다 글꼴 폴더 수백 개를 다시 훑지 않게, 폴더의 파일 목록이 그대로면 기억해 둔 것을 쓴다."""
     S.CACHE_DIR = str(cache_dir)
-    return S.load_fonts([str(d) for d in font_dirs] + S.default_font_dirs())  # 변환 때와 같은 글꼴 색인 캐시
+    dirs = [str(d) for d in font_dirs] + S.default_font_dirs()
+    sig = []
+    for d in dirs:
+        try:
+            sig.append((d, tuple(sorted(os.listdir(d))), os.path.getmtime(d)))
+        except OSError:
+            sig.append((d, None, 0))
+    sig = tuple(sig)
+    got = _FACES.get("sig")
+    if got != sig:
+        _FACES["faces"] = S.load_fonts(dirs)  # 변환 때와 같은 글꼴 색인 캐시
+        _FACES["sig"] = sig
+    return _FACES["faces"]
 
 
 def run_page(image_path, page_dir, font_dirs, cache_dir, bridge, model_dir="", opts=""):
