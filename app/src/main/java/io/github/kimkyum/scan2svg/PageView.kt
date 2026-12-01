@@ -68,10 +68,24 @@ class PageView(ctx: Context) : View(ctx) {
 
     // 끌어 옮기기: 고른 것 왼쪽 위의 손잡이(✥)를 눌러야만 끈다. 끄는 동안 고른 자리의 그림(쪽 비트맵)을 잘라 손가락을 따라 그리고
     // 원래 자리는 종이색으로 비운다 → 놓기 전에 무엇이 어떻게 움직이는지 바로 보인다. 놓은 뒤에는 엔진이 새 쪽을 그릴 때까지 그대로 둔다.
-    private var ghost: RectF? = null          // 끄는 것(쪽 좌표)
-    private val ghostD = FloatArray(2)        // 옮긴 거리(쪽 좌표)
-    private var ghostHold = false             // 놓았고 새 그림을 기다리는 중
+    // 끌기를 시작할 때 그 자리의 '지금 보이는 그림'을 한 장 떠 두고(ghostBmp) 그것을 옮겨 그린다. 쪽 그림(base)이 끄는 도중에
+    // 새로 와도(앞 옮기기의 저장이 끝남) 떠 둔 그림은 그대로라 글이 사라지지 않는다. 원래 자리들(covers)은 종이색으로 덮는다.
+    private val covers = mutableListOf<RectF>()   // 덮을 자리(쪽 좌표)
+    private var ghostBmp: Bitmap? = null
+    private val ghostSrc = RectF()                // 떠 둔 자리(쪽 좌표)
+    private val ghostD = FloatArray(2)            // 옮긴 거리(쪽 좌표)
+    private var ghostHold = false                 // 놓았고 새 그림을 기다리는 중
     private var ghostWaitRender = false
+    private var ghostGen = 0
+    private val dragBase = FloatArray(2)          // 끌기 시작 때의 markOffset(앞 옮기기가 아직 저장 중이면 0이 아니다)
+    private var reloadedDuringDrag = false
+    // 끌다 말았을 때 되돌릴 앞 상태
+    private var prevCovers = 0
+    private var prevBmp: Bitmap? = null
+    private val prevSrc = RectF()
+    private val prevD = FloatArray(2)
+
+    fun isDragging() = selDragging
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val handleLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 
@@ -87,7 +101,46 @@ class PageView(ctx: Context) : View(ctx) {
         return floatArrayOf(x, y)
     }
 
-    private fun clearGhost() { ghost = null; ghostHold = false; ghostWaitRender = false; invalidate() }
+    private fun clearGhost() {
+        covers.clear(); ghostBmp = null; prevBmp = null
+        ghostHold = false; ghostWaitRender = false; invalidate()
+    }
+
+    /** 지금 화면의 쪽 그림 중 r(쪽 좌표) 부분을 떠 온다. 화면 밖은 잘라 내고, 실제로 뜬 쪽 좌표 자리를 out에 */
+    private fun snapshot(r: RectF, out: RectF): Bitmap? {
+        val sr = RectF(r); m.mapRect(sr)
+        if (!sr.intersect(0f, 0f, width.toFloat(), height.toFloat())) return null
+        val w = sr.width().toInt(); val h = sr.height().toInt()
+        if (w < 2 || h < 2) return null
+        return try {
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.translate(-sr.left, -sr.top)
+            drawPageContent(c)
+            out.set(sr.left, sr.top, sr.left + w, sr.top + h); inv.mapRect(out)
+            bmp
+        } catch (e: Throwable) { null }
+    }
+
+    /** 끌다 말았다(조금만 움직임·두 손가락): 끌기 전 모습으로 */
+    private fun cancelDrag() {
+        selDragging = false
+        markOffset[0] = dragBase[0]; markOffset[1] = dragBase[1]
+        while (covers.size > prevCovers) covers.removeAt(covers.size - 1)
+        ghostBmp = prevBmp; ghostSrc.set(prevSrc); ghostD[0] = prevD[0]; ghostD[1] = prevD[1]
+        prevBmp = null
+        ghostHold = ghostBmp != null || covers.isNotEmpty()
+        // 끄는 동안 앞 옮기기의 새 쪽 그림이 이미 왔다면 떠 둔 그림은 더 필요 없다
+        if (reloadedDuringDrag) clearGhost()
+        reloadedDuringDrag = false
+        invalidate()
+        callback?.onSelectMoved(0f, 0f)   // 미뤄 둔 다시 고르기를 하게
+    }
+
+    private fun needsTile(): Boolean {
+        val b = base ?: return false
+        return vectorView() && width > 0 && scale() * viewW > b.width * 1.15f
+    }
     private var selPending = false
     private var selExtending = false
     private var selDown = FloatArray(2)
@@ -184,6 +237,7 @@ class PageView(ctx: Context) : View(ctx) {
         strokes = ink
         undoStack.clear(); redoStack.clear()
         clearSelection()
+        selDragging = false; clearGhost()
         fitted = false
         setMode(mode, force = true)
     }
@@ -191,7 +245,8 @@ class PageView(ctx: Context) : View(ctx) {
     /** 같은 쪽의 파일이 바뀌었을 때(편집 뒤) 다시 읽는다. 확대 상태는 그대로 둔다. */
     fun reload() {
         keepView = true
-        if (ghostHold) ghostWaitRender = true   // 옮긴 그림은 새 쪽 그림이 올 때까지
+        if (selDragging) reloadedDuringDrag = true   // 끄는 중: 떠 둔 그림은 그대로, 놓은 뒤의 저장이 끝날 때 지운다
+        else if (ghostHold) ghostWaitRender = true   // 옮긴 그림은 새 쪽 그림이 올 때까지
         setMode(mode, force = true)
     }
 
@@ -241,7 +296,8 @@ class PageView(ctx: Context) : View(ctx) {
                 val old = base
                 base = bmp
                 if (old != null && old !== bmp) old.recycle()
-                if (ghostWaitRender && md != Mode.VECTOR) clearGhost()   // 재구성 보기는 타일이 올 때 지운다
+                // 확대 타일을 그릴 보기면 타일이 올 때 지운다(아니면 타일은 오지 않으므로 지금)
+                if (ghostWaitRender && !needsTile()) clearGhost()
                 if (md == Mode.PHOTO) {
                     viewW = w; viewH = h
                 } else {
@@ -479,7 +535,7 @@ class PageView(ctx: Context) : View(ctx) {
     private fun selectTouch(e: MotionEvent, stylus: Boolean): Boolean {
         if (e.pointerCount > 1) {
             selPending = false; selExtending = false
-            if (selDragging) { selDragging = false; markOffset[0] = 0f; markOffset[1] = 0f; clearGhost() }
+            if (selDragging) cancelDrag()
             return gesture(e)
         }
         val p = toPage(e.x, e.y)
@@ -499,10 +555,19 @@ class PageView(ctx: Context) : View(ctx) {
                 val hc = handleCenter()
                 if (hc != null && hypot(e.x - hc[0], e.y - hc[1]) < Ui.dp(context, 30f)) {
                     // 손잡이를 눌렀을 때만 끌기(고른 것 안을 눌러도 옮겨지지 않는다)
+                    // 앞 옮기기가 아직 저장 중이면 고른 표시는 markOffset만큼 옮겨진 채다 → 거기서 이어서 끈다
+                    dragBase[0] = markOffset[0]; dragBase[1] = markOffset[1]
+                    val r = RectF(marks[0]).also { u -> for (q in marks) u.union(q); u.inset(-3f, -3f) }
+                    r.offset(markOffset[0], markOffset[1])
+                    prevCovers = covers.size; prevBmp = ghostBmp; prevSrc.set(ghostSrc); prevD[0] = ghostD[0]; prevD[1] = ghostD[1]
+                    val src = RectF()
+                    val snap = snapshot(r, src)   // 앞 옮기기의 떠 둔 그림까지 포함해 지금 보이는 그대로
+                    if (snap != null) {
+                        covers.add(RectF(src)); ghostBmp = snap; ghostSrc.set(src)
+                    }
+                    ghostD[0] = 0f; ghostD[1] = 0f
+                    ghostHold = false; ghostWaitRender = false; reloadedDuringDrag = false
                     selDragging = true
-                    markOffset[0] = 0f; markOffset[1] = 0f
-                    ghost = RectF(marks[0]).also { u -> for (r in marks) u.union(r); u.inset(-3f, -3f) }
-                    ghostD[0] = 0f; ghostD[1] = 0f; ghostHold = false; ghostWaitRender = false
                     invalidate()
                 } else {
                     selPending = true
@@ -511,8 +576,8 @@ class PageView(ctx: Context) : View(ctx) {
             }
             MotionEvent.ACTION_MOVE -> when {
                 selDragging -> {
-                    markOffset[0] = p[0] - selDown[0]; markOffset[1] = p[1] - selDown[1]
-                    ghostD[0] = markOffset[0]; ghostD[1] = markOffset[1]
+                    ghostD[0] = p[0] - selDown[0]; ghostD[1] = p[1] - selDown[1]
+                    markOffset[0] = dragBase[0] + ghostD[0]; markOffset[1] = dragBase[1] + ghostD[1]
                     invalidate()
                 }
                 selExtending -> callback?.onSelectDrag(selDown[0], selDown[1], p[0], p[1], false)
@@ -534,13 +599,15 @@ class PageView(ctx: Context) : View(ctx) {
                 val up = e.actionMasked == MotionEvent.ACTION_UP
                 when {
                     selDragging -> {
-                        selDragging = false
-                        val dx = markOffset[0]; val dy = markOffset[1]
+                        val dx = ghostD[0]; val dy = ghostD[1]
                         if (up && hypot(dx, dy) * scale() > Ui.dp(context, 4f)) {
+                            selDragging = false
+                            prevBmp = null
                             ghostHold = true   // 엔진이 옮긴 쪽을 다시 그릴 때까지 옮긴 그림을 그대로 보여 준다
-                            postDelayed({ if (ghostHold && !selDragging) clearGhost() }, 8000)
+                            val gen = ++ghostGen   // 저장이 아주 늦거나 실패해도 언젠가는 걷는다
+                            postDelayed({ if (gen == ghostGen && ghostHold && !selDragging) clearGhost() }, 30000)
                             callback?.onSelectMoved(dx, dy)
-                        } else { markOffset[0] = 0f; markOffset[1] = 0f; clearGhost() }
+                        } else cancelDrag()
                     }
                     selExtending -> {
                         selExtending = false
@@ -877,12 +944,10 @@ class PageView(ctx: Context) : View(ctx) {
 
     // ───────────── 그리기 ─────────────
 
-    override fun onDraw(c: Canvas) {
-        c.drawColor(0xFFD9CEB8.toInt())   // 쪽 둘레: 책상 같은 진한 베이지(Ui 색과 맞춤)
-        val page = RectF(0f, 0f, viewW, viewH)
-        val vr = RectF(page)
+    /** 쪽 그림(종이·쪽 비트맵·확대 타일·옮기는 그림)을 화면 좌표로. 끌기 시작 때 그 자리를 떠 올 때도 쓴다 */
+    private fun drawPageContent(c: Canvas) {
+        val vr = RectF(0f, 0f, viewW, viewH)
         m.mapRect(vr)
-        c.drawRect(vr.left + 4, vr.top + 6, vr.right + 4, vr.bottom + 6, shadowPaint)
         c.drawRect(vr, paperPaint)
         val b = base
         if (b != null && !b.isRecycled) c.drawBitmap(b, null, vr, bmpPaint)
@@ -890,16 +955,25 @@ class PageView(ctx: Context) : View(ctx) {
         if (t != null && tileMatrix == m && !t.isRecycled) {
             c.save(); c.clipRect(vr); c.drawBitmap(t, 0f, 0f, null); c.restore()
         }
-        val g = ghost
-        if (g != null && (selDragging || ghostHold) && mode != Mode.PHOTO) {
-            val sr = RectF(g); m.mapRect(sr)
-            val k = scale()
-            c.drawRect(sr, paperPaint)                                   // 원래 자리를 비우고
-            c.save(); c.translate(ghostD[0] * k, ghostD[1] * k); c.clipRect(sr)   // 그 자리 그림을 옮긴 곳에
-            if (b != null && !b.isRecycled) c.drawBitmap(b, null, vr, bmpPaint)
-            if (t != null && tileMatrix == m && !t.isRecycled) c.drawBitmap(t, 0f, 0f, null)
-            c.restore()
+        if (mode == Mode.PHOTO || (covers.isEmpty() && ghostBmp == null)) return
+        c.save(); c.clipRect(vr)
+        for (r0 in covers) { val r = RectF(r0); m.mapRect(r); c.drawRect(r, paperPaint) }   // 원래 자리들을 비우고
+        ghostBmp?.let { g ->
+            if (!g.isRecycled) {
+                val d = RectF(ghostSrc); d.offset(ghostD[0], ghostD[1]); m.mapRect(d)   // 떠 둔 그림을 옮긴 곳에
+                c.drawBitmap(g, null, d, bmpPaint)
+            }
         }
+        c.restore()
+    }
+
+    override fun onDraw(c: Canvas) {
+        c.drawColor(0xFFD9CEB8.toInt())   // 쪽 둘레: 책상 같은 진한 베이지(Ui 색과 맞춤)
+        val page = RectF(0f, 0f, viewW, viewH)
+        val vr = RectF(page)
+        m.mapRect(vr)
+        c.drawRect(vr.left + 4, vr.top + 6, vr.right + 4, vr.bottom + 6, shadowPaint)
+        drawPageContent(c)
         if (mode == Mode.PHOTO) return
 
         c.save()

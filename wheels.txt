@@ -1,0 +1,1 @@
+-PpythonVersion=3.10 -PnumpyVersion=1.26.2 -PopencvPackage=opencv-python -PopencvVersion=4.5.1.48 -PpillowVersion=11.0.0

@@ -520,13 +520,16 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
 
     fun moved(dx: Float, dy: Float) {
         if (sel == null) return
+        if (dx == 0f && dy == 0f) {   // 끌다 말았다: 미뤄 둔 다시 고르기만
+            reselectAfterDrag?.invoke(); reselectAfterDrag = null
+            return
+        }
+        reselectAfterDrag = null   // 이번 옮기기 작업이 끝나면 어차피 다시 고른다
         act("move") { it.put("dx", dx.toDouble()).put("dy", dy.toDouble()) }
     }
 
-    /** 고치는 중에 들어온 작업(옮기기 등) — 앞 작업이 끝나면 차례로 */
-    // 작업은 들어오는 즉시 목록·파일에 적고(쪽을 넘겨도 잃지 않게), 적용은 Engine의 한 줄짜리 일꾼이 차례로 한다.
+    // 작업은 들어오는 즉시 목록·파일에 적고(쪽을 넘겨도 잃지 않게), 적용은 가장 나중 목록만(runQueued).
     // 화면 갱신(고르기 다시 하기 등)은 가장 나중 작업이 끝났을 때만.
-    private var jobs = 0
     private var seq = 0
 
     private fun commit(op: JSONObject?) {
@@ -543,37 +546,58 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         }
         val list = JSONArray().apply { edits.forEach { put(it) } }
         try { editsFile()!!.writeText(list.toString(1)) } catch (_: Exception) {}
-        jobs++
         val my = ++seq
         busy = true
         // 옮기기는 놓은 자리에 그림이 이미 보이므로(PageView가 새 그림이 올 때까지 붙잡아 둔다) '고치는 중'을 띄우지 않고 조용히 저장한다
         val quiet = op != null && (op.optString("op") == "move" ||
             (op.optString("op") == "multi" && op.optJSONArray("ops")?.optJSONObject(0)?.optString("op") == "move"))
         if (!quiet) onBusy("고치는 중…")
-        Engine.background({ Pipeline.applyEdits(a, p.dir(d), list) }) { r ->
-            jobs--
-            busy = jobs > 0
-            if (!busy) onBusy(null)
-            if (page !== p) return@background
+        // 엔진은 늘 작업 목록 전체를 처음부터 적용한다 → 앞 작업이 도는 동안 들어온 것은 가장 나중 목록 하나만 돌리면 된다
+        // (전에는 끌 때마다 한 번씩 줄을 서서, 연달아 옮기면 몇 초씩 밀렸다)
+        queued = Job(p.dir(d), p, list, keepId, my, op != null)
+        if (!running) runQueued()
+    }
+
+    private class Job(val dir: java.io.File, val page: Page, val list: JSONArray, val keepId: String?, val seq: Int, val hasOp: Boolean)
+    private var queued: Job? = null
+    private var running = false
+    /** 옮기는 중(손가락이 아직 화면에)에 끝난 작업의 '다시 고르기' — 놓은 뒤에 한다 */
+    private var reselectAfterDrag: (() -> Unit)? = null
+
+    private fun runQueued() {
+        val j = queued ?: return
+        queued = null
+        running = true
+        Engine.background({ Pipeline.applyEdits(a, j.dir, j.list) }) { r ->
+            running = false
+            if (queued != null) { runQueued(); return@background }   // 더 새 목록이 있다 — 이 결과는 건너뛴다
+            busy = false
+            onBusy(null)
+            if (page !== j.page) return@background
             if (!r.optBoolean("ok")) {
                 Ui.toast(a, "고치지 못했습니다: " + r.optString("error"))
-            } else if ((r.optJSONArray("failed")?.length() ?: 0) > 0 && op != null) {
+            } else if ((r.optJSONArray("failed")?.length() ?: 0) > 0 && j.hasOp) {
                 Ui.toast(a, "이 작업은 적용되지 않았습니다")
             }
-            if (my != seq) return@background   // 뒤에 또 작업이 있다 — 화면은 그 작업이 끝날 때
+            if (j.seq != seq) return@background
             loadIndex()
             pageView.reload()
-            if (keepId != null && (keepId.startsWith("block:") || keepId.startsWith("frame:"))) {
-                val id = keepId.substringAfter(":")
-                val g = if (keepId.startsWith("block:")) block(id)?.let { blockSel(it) } else frameSel(id)
-                if (g != null) select(g) else clear()
-                return@background
+            val keepId = j.keepId
+            val reselect = {
+                if (keepId != null && (keepId.startsWith("block:") || keepId.startsWith("frame:"))) {
+                    val id = keepId.substringAfter(":")
+                    val g = if (keepId.startsWith("block:")) block(id)?.let { blockSel(it) } else frameSel(id)
+                    if (g != null) select(g) else clear()
+                } else {
+                    val again = keepId?.let { id -> items.firstOrNull { it.optString("id") == id } }
+                    if (again != null) {
+                        if (again.optString("kind") == "text") { ra = 0; rb = again.optString("text").length }
+                        select(again)
+                    } else clear()
+                }
             }
-            val again = keepId?.let { id -> items.firstOrNull { it.optString("id") == id } }
-            if (again != null) {
-                if (again.optString("kind") == "text") { ra = 0; rb = again.optString("text").length }
-                select(again)
-            } else clear()
+            // 다음 끌기를 하는 중에 고른 표시를 바꾸면 손가락과 상자가 어긋난다(끈 것보다 훨씬 많이 움직이던 원인)
+            if (pageView.isDragging()) reselectAfterDrag = reselect else { reselectAfterDrag = null; reselect() }
         }
     }
 
