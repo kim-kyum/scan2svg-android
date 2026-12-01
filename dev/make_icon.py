@@ -133,7 +133,11 @@ def write_res(day, night):
           '    <foreground android:drawable="@drawable/ic_launcher_fg" />\n'
           '    <monochrome android:drawable="@drawable/ic_launcher_mono" />\n'
           '</adaptive-icon>\n')
-    write(os.path.join("drawable-night", "ic_launcher.xml"), vector(night, True))
+    # 다크 모드판은 전경(fg)과 바탕색만. drawable-night/ic_launcher.xml(바탕까지 그린 옛 기기용)을 두면 안드로이드가 '밤' 한정자를
+    # drawable-anydpi-v26보다 먼저 골라 적응형 아이콘 대신 그것을 쓰고, 런처가 작게 줄여 틀 안에 넣는다(1031 태블릿에서 그림이 작게 보임).
+    old = os.path.join(RES, "drawable-night", "ic_launcher.xml")
+    if os.path.exists(old):
+        os.remove(old)
     write(os.path.join("drawable-night", "ic_launcher_fg.xml"), vector(night, False))
     write(os.path.join("values-night", "ic_launcher_colors.xml"),
           f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_bg">{night["bg"]}</color>\n</resources>\n')

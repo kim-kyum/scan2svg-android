@@ -546,7 +546,10 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         jobs++
         val my = ++seq
         busy = true
-        onBusy("고치는 중…")
+        // 옮기기는 놓은 자리에 그림이 이미 보이므로(PageView가 새 그림이 올 때까지 붙잡아 둔다) '고치는 중'을 띄우지 않고 조용히 저장한다
+        val quiet = op != null && (op.optString("op") == "move" ||
+            (op.optString("op") == "multi" && op.optJSONArray("ops")?.optJSONObject(0)?.optString("op") == "move"))
+        if (!quiet) onBusy("고치는 중…")
         Engine.background({ Pipeline.applyEdits(a, p.dir(d), list) }) { r ->
             jobs--
             busy = jobs > 0

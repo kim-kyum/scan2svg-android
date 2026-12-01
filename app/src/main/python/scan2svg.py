@@ -5852,6 +5852,31 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
             for e, n_ in zip(els, near):
                 if n_:
                     e["bgr"] = c
+    # 본문 검정: 사진으로 찍은 검은 인쇄 글씨는 획이 가늘수록 바탕이 섞여 회색(Lab 밝기 30~55)으로 재진다 — 굵은 글씨만 검정으로
+    # 남고 본문은 회색이 되던 문제(사용자). 문서에서 글자 수가 가장 많은 무채색 색이 웬만큼 어두우면 그것은 검정 잉크로 보고,
+    # 그 색보다 조금 밝은 것까지의 무채색 글자를 모두 순수 검정으로 맞춘다(일부러 옅게 쓴 회색 글씨는 그보다 훨씬 밝다).
+    if texts:
+        labs = [to_lab(np.asarray(e["bgr"], np.uint8)[None, None])[0, 0].astype(np.float32) for e in texts]
+        # 무채색: 어두운 색은 조명(누런 책상 등)이 섞여 색 기운이 조금 있어도(채도 22 미만) 무채색으로 본다 — 진짜 색 글씨는 30을 넘는다
+        isn = lambda c_: math.hypot(c_[1], c_[2]) < (22 if c_[0] < 50 else 14)
+        neutral = [(float(c_[0]), len(e["text"])) for e, c_ in zip(texts, labs) if isn(c_)]
+        if neutral:
+            neutral.sort()
+            tot = sum(w_ for _, w_ in neutral)
+            acc, body_L = 0, neutral[-1][0]
+            for L_, w_ in neutral:
+                acc += w_
+                if acc >= tot / 2:
+                    body_L = L_
+                    break
+            if body_L < 62:
+                n_black = 0
+                for e, c_ in zip(texts, labs):
+                    if isn(c_) and c_[0] <= body_L + 10 and np.asarray(e["bgr"]).any():
+                        e["bgr"] = np.array([0, 0, 0], np.uint8)
+                        n_black += 1
+                stats["text_black_snapped"] = n_black
+                log(f"    본문 글자색: 무채색 본문(밝기 {body_L:.0f}) → 검정으로 맞춤 {n_black}줄")
     # 글상자 묶기: 줄 → 글상자 → (감싸는) 테두리 상자. 앱에서 한 요소로 고르고, 글상자 안은 글꼴·크기·색을 맞춘다
     frames = [r for r in rules if r.get("shape") and r["type"] == "rect"]
     for k_, r_ in enumerate(frames):
