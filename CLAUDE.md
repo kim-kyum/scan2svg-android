@@ -247,6 +247,8 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
     앞 옮기기가 저장 중이면 markOffset(dragBase)에서 이어서 끈다. 끌다 말면(`cancelDrag`) 앞 모습으로 되돌리고 `onSelectMoved(0,0)`.
   - **Editor**: 엔진이 늘 목록 전체를 처음부터 적용하므로 도는 동안 들어온 것은 가장 나중 목록 하나만(`queued`/`runQueued`, jobs 없앰).
     끄는 중(`pageView.isDragging()`)에 끝난 작업의 다시 고르기는 `reselectAfterDrag`로 미룸(옮기면 버리고, 끌다 말면 그때 함).
+- 2026-12-02 0.1.1034: **아이콘 그림 0.8배**(make_icon FIT 1.15 → 0.8). 사용자 기준: 보이는 아이콘의 가운데 칸(가로·세로 가운데 약 42%)에
+  그림의 90%가 들어와야 함 — 지금 46%, 0.8배 81%, 0.7배 91%. 사용자가 0.8을 고름. 재는 법: 바탕색과 다른 픽셀 중 칸 안 비율.
 
   - **예시**: 슬라이드·화면 캡처·흑백 복사(사진이 아닌 것) 뺌, 펼친 책 두 쪽(`doc_book`, 가운데 그늘) 더함. 앞으로 시험도 이 가짜 사진으로(사용자 사진 말고).
   - **책 두 쪽**: `detect_spread`(가로 1.15~2.1, 가운데 40~60%에 글자 없는 틈 또는 접힌 곳 그늘, 양쪽에 글자) → stats.spread → Page.spread.
