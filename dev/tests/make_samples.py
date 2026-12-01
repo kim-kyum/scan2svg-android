@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""앱의 '예시'에 넣을 가짜 시험 사진을 만든다(사용자 문서는 쓰지 않는다).
-문서 종류(시험지·영어 지문·수학·코드·슬라이드·손글씨·시간표·신문·도형·영수증·메모지 …)를 앱에 넣은 글꼴로 그린 뒤,
-찍는 상황(책상 위·흰 바탕·휜 종이·기울어진 복사본·멀리서·화면 캡처)을 흉내 내 사진으로 만든다.
+"""앱의 '예시'에 넣을 가짜 시험 사진을 만든다(사용자 문서는 쓰지 않는다 — 시험도 이것으로 한다).
+문서 종류(시험지·영어 지문·수학·코드·손글씨·시간표·신문·도형·영수증·메모지·펼친 책 두 쪽)를 앱에 넣은 글꼴로 그린 뒤,
+찍는 상황(책상 위·흰 바탕·휜 종이·멀리서)을 흉내 내 사진으로 만든다. 사진이 아닌 것(슬라이드·화면 캡처)은 넣지 않는다.
 사용: python dev/tests/make_samples.py [출력 폴더=app/src/main/assets/samples] [장수=24]"""
 import math
 import os
@@ -365,7 +365,31 @@ def doc_memo(r):
     return im
 
 
-DOCS = [doc_exam, doc_english, doc_math, doc_code, doc_slide, doc_note, doc_timetable, doc_news, doc_shapes, doc_receipt, doc_memo]
+def doc_book(r):
+    """펼친 책 두 쪽(가운데 접힌 곳이 어둡다) — 앱이 '두 쪽으로 나눌까요?'를 묻는지 시험."""
+    pw, ph = 1150, 1630
+    S = (2 * pw, ph)
+    im, d = page((250, 247, 238), S)
+    f = F(r.choice(KO_SERIF), 30)
+    for side in range(2):
+        x0 = side * pw + (110 if side == 0 else 90)
+        d.text((x0, 90), ["제3장 지구의 운동", "3. 계절의 변화"][side], font=F(r.choice(KO_BOLD), 44), fill=(20, 20, 20))
+        y = 190
+        for _ in range(4):
+            y = para(d, x0, y, KO_TEXT, f, pw - 210, 1.65) + 26
+            if y > ph - 260:
+                break
+        d.text((side * pw + pw // 2 - 20, ph - 90), str(52 + side), font=F(r.choice(KO_SERIF), 28), fill=(60, 60, 60))
+    # 접힌 곳 그늘
+    a = np.array(im).astype(np.float32)
+    xs = np.arange(S[0], dtype=np.float32)
+    shade = 1 - 0.45 * np.exp(-((xs - pw) / 38.0) ** 2) - 0.12 * np.exp(-((xs - pw) / 160.0) ** 2)
+    a *= shade[None, :, None]
+    return Image.fromarray(a.clip(0, 255).astype(np.uint8))
+
+
+# 사진이 아닌 것(슬라이드·화면 캡처·흑백 복사본)은 뺀다 — 앱은 종이를 찍은 사진을 다룬다. 대부분 A4, 몇 장은 다른 비율(영수증·메모지·책)
+DOCS = [doc_exam, doc_english, doc_math, doc_code, doc_note, doc_timetable, doc_news, doc_shapes, doc_receipt, doc_memo, doc_book]
 
 
 # ───────────── 찍는 상황 ─────────────
@@ -428,7 +452,7 @@ def photo(r, im, mode):
     return out.clip(0, 255).astype(np.uint8)
 
 
-MODES = ["desk", "desk", "white", "curl", "scan", "far", "screen"]
+MODES = ["desk", "desk", "white", "curl", "desk", "far"]
 
 
 def main():
@@ -439,14 +463,14 @@ def main():
     tot = 0
     for i in range(N):
         fn = DOCS[i % len(DOCS)]
-        mode = "screen" if fn is doc_slide and i < len(DOCS) else MODES[(i * 3 + i // len(DOCS)) % len(MODES)]
-        if fn in (doc_receipt, doc_memo) and mode in ("scan", "screen"):
+        mode = MODES[(i + i // len(DOCS)) % len(MODES)]
+        if fn is doc_book and mode == "curl":
             mode = "desk"
         im = fn(r)
         ph = photo(r, im, mode)
         name = f"{i + 2:02d}_{fn.__name__[4:]}_{mode}.jpg"
         p = os.path.join(OUT, name)
-        cv2.imwrite(p, ph, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        cv2.imwrite(p, ph, [cv2.IMWRITE_JPEG_QUALITY, 82])
         tot += os.path.getsize(p)
         print(name, ph.shape[1], ph.shape[0], os.path.getsize(p) // 1024, "KB", flush=True)
     print("합계", round(tot / 1e6, 1), "MB")

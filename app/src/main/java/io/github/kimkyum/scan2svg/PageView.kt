@@ -65,6 +65,29 @@ class PageView(ctx: Context) : View(ctx) {
     var marksMovable = false
     private val markOffset = FloatArray(2)
     private var selDragging = false
+
+    // 끌어 옮기기: 고른 것 왼쪽 위의 손잡이(✥)를 눌러야만 끈다. 끄는 동안 고른 자리의 그림(쪽 비트맵)을 잘라 손가락을 따라 그리고
+    // 원래 자리는 종이색으로 비운다 → 놓기 전에 무엇이 어떻게 움직이는지 바로 보인다. 놓은 뒤에는 엔진이 새 쪽을 그릴 때까지 그대로 둔다.
+    private var ghost: RectF? = null          // 끄는 것(쪽 좌표)
+    private val ghostD = FloatArray(2)        // 옮긴 거리(쪽 좌표)
+    private var ghostHold = false             // 놓았고 새 그림을 기다리는 중
+    private var ghostWaitRender = false
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val handleLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+
+    /** 손잡이 가운데(화면 좌표). 고른 것이 없거나 옮길 수 없으면 null */
+    private fun handleCenter(): FloatArray? {
+        if (!marksMovable || marks.isEmpty() || tool != TOOL_SELECT) return null
+        val u = RectF(marks[0]); for (r in marks) u.union(r)
+        u.offset(markOffset[0], markOffset[1])
+        m.mapRect(u)
+        val off = Ui.dp(context, 20f)
+        val x = (u.left - off).coerceIn(off, width - off)
+        val y = (if (u.top - off > off) u.top - off else u.bottom + off).coerceIn(off, height - off)
+        return floatArrayOf(x, y)
+    }
+
+    private fun clearGhost() { ghost = null; ghostHold = false; ghostWaitRender = false; invalidate() }
     private var selPending = false
     private var selExtending = false
     private var selDown = FloatArray(2)
@@ -168,6 +191,7 @@ class PageView(ctx: Context) : View(ctx) {
     /** 같은 쪽의 파일이 바뀌었을 때(편집 뒤) 다시 읽는다. 확대 상태는 그대로 둔다. */
     fun reload() {
         keepView = true
+        if (ghostHold) ghostWaitRender = true   // 옮긴 그림은 새 쪽 그림이 올 때까지
         setMode(mode, force = true)
     }
 
@@ -217,6 +241,7 @@ class PageView(ctx: Context) : View(ctx) {
                 val old = base
                 base = bmp
                 if (old != null && old !== bmp) old.recycle()
+                if (ghostWaitRender && md != Mode.VECTOR) clearGhost()   // 재구성 보기는 타일이 올 때 지운다
                 if (md == Mode.PHOTO) {
                     viewW = w; viewH = h
                 } else {
@@ -371,7 +396,9 @@ class PageView(ctx: Context) : View(ctx) {
                     pg.render(t, null, pm, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     main.post {
                         if (token == loadToken && mm == m) {
-                            tile = t; tileMatrix = mm; invalidate()
+                            tile = t; tileMatrix = mm
+                            if (ghostWaitRender) clearGhost()
+                            invalidate()
                         } else t.recycle()
                     }
                 }
@@ -452,7 +479,7 @@ class PageView(ctx: Context) : View(ctx) {
     private fun selectTouch(e: MotionEvent, stylus: Boolean): Boolean {
         if (e.pointerCount > 1) {
             selPending = false; selExtending = false
-            if (selDragging) { selDragging = false; markOffset[0] = 0f; markOffset[1] = 0f; invalidate() }
+            if (selDragging) { selDragging = false; markOffset[0] = 0f; markOffset[1] = 0f; clearGhost() }
             return gesture(e)
         }
         val p = toPage(e.x, e.y)
@@ -469,10 +496,14 @@ class PageView(ctx: Context) : View(ctx) {
                     return true
                 }
                 selDown = p; selDownScreen = floatArrayOf(e.x, e.y); selDownTime = now
-                val pad = 12f / scale()
-                if (marksMovable && marks.any { RectF(it).apply { inset(-pad, -pad) }.contains(p[0], p[1]) }) {
+                val hc = handleCenter()
+                if (hc != null && hypot(e.x - hc[0], e.y - hc[1]) < Ui.dp(context, 30f)) {
+                    // 손잡이를 눌렀을 때만 끌기(고른 것 안을 눌러도 옮겨지지 않는다)
                     selDragging = true
                     markOffset[0] = 0f; markOffset[1] = 0f
+                    ghost = RectF(marks[0]).also { u -> for (r in marks) u.union(r); u.inset(-3f, -3f) }
+                    ghostD[0] = 0f; ghostD[1] = 0f; ghostHold = false; ghostWaitRender = false
+                    invalidate()
                 } else {
                     selPending = true
                     gesture(e)
@@ -480,7 +511,9 @@ class PageView(ctx: Context) : View(ctx) {
             }
             MotionEvent.ACTION_MOVE -> when {
                 selDragging -> {
-                    markOffset[0] = p[0] - selDown[0]; markOffset[1] = p[1] - selDown[1]; invalidate()
+                    markOffset[0] = p[0] - selDown[0]; markOffset[1] = p[1] - selDown[1]
+                    ghostD[0] = markOffset[0]; ghostD[1] = markOffset[1]
+                    invalidate()
                 }
                 selExtending -> callback?.onSelectDrag(selDown[0], selDown[1], p[0], p[1], false)
                 selPending -> {
@@ -503,9 +536,11 @@ class PageView(ctx: Context) : View(ctx) {
                     selDragging -> {
                         selDragging = false
                         val dx = markOffset[0]; val dy = markOffset[1]
-                        if (up && hypot(dx, dy) * scale() > Ui.dp(context, 4f)) callback?.onSelectMoved(dx, dy)
-                        else { markOffset[0] = 0f; markOffset[1] = 0f; invalidate() }
-                        if (up && hypot(dx, dy) * scale() <= Ui.dp(context, 4f)) { callback?.onSelectTap(p[0], p[1]); markTapUp(e) }
+                        if (up && hypot(dx, dy) * scale() > Ui.dp(context, 4f)) {
+                            ghostHold = true   // 엔진이 옮긴 쪽을 다시 그릴 때까지 옮긴 그림을 그대로 보여 준다
+                            postDelayed({ if (ghostHold && !selDragging) clearGhost() }, 8000)
+                            callback?.onSelectMoved(dx, dy)
+                        } else { markOffset[0] = 0f; markOffset[1] = 0f; clearGhost() }
                     }
                     selExtending -> {
                         selExtending = false
@@ -855,6 +890,16 @@ class PageView(ctx: Context) : View(ctx) {
         if (t != null && tileMatrix == m && !t.isRecycled) {
             c.save(); c.clipRect(vr); c.drawBitmap(t, 0f, 0f, null); c.restore()
         }
+        val g = ghost
+        if (g != null && (selDragging || ghostHold) && mode != Mode.PHOTO) {
+            val sr = RectF(g); m.mapRect(sr)
+            val k = scale()
+            c.drawRect(sr, paperPaint)                                   // 원래 자리를 비우고
+            c.save(); c.translate(ghostD[0] * k, ghostD[1] * k); c.clipRect(sr)   // 그 자리 그림을 옮긴 곳에
+            if (b != null && !b.isRecycled) c.drawBitmap(b, null, vr, bmpPaint)
+            if (t != null && tileMatrix == m && !t.isRecycled) c.drawBitmap(t, 0f, 0f, null)
+            c.restore()
+        }
         if (mode == Mode.PHOTO) return
 
         c.save()
@@ -899,6 +944,20 @@ class PageView(ctx: Context) : View(ctx) {
             }
         }
         c.restore()
+        // 옮기기 손잡이(✥): 이것을 눌러 끌어야 옮겨진다
+        handleCenter()?.let { (hx, hy) ->
+            val r = Ui.dp(context, 17f)
+            handlePaint.color = Ui.ACCENT
+            c.drawCircle(hx, hy, r, handlePaint)
+            handleLine.color = Ui.ON_ACCENT; handleLine.strokeWidth = Ui.dp(context, 2f)
+            val a = r * 0.62f; val h = r * 0.22f
+            c.drawLine(hx - a, hy, hx + a, hy, handleLine); c.drawLine(hx, hy - a, hx, hy + a, handleLine)
+            for ((dx, dy) in listOf(1f to 0f, -1f to 0f, 0f to 1f, 0f to -1f)) {   // 네 방향 화살촉
+                val ex = hx + dx * a; val ey = hy + dy * a
+                c.drawLine(ex, ey, ex - dx * h + dy * h, ey - dy * h + dx * h, handleLine)
+                c.drawLine(ex, ey, ex - dx * h - dy * h, ey - dy * h - dx * h, handleLine)
+            }
+        }
     }
 
     private val paperLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }

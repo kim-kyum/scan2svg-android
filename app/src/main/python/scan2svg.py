@@ -5380,6 +5380,36 @@ def rectify_auto(img, max_side=2400):
     return page, page_mm, True
 
 
+def detect_spread(flat):
+    """펼친 책처럼 한 사진에 두 쪽이 나란히 있으면 나눌 자리(가로 비율 0..1), 아니면 None.
+    조건: 가로로 긴 쪽(가로/세로 1.15~2.1)이고, 가운데(40~60%)에 위에서 아래까지 글자가 없는 틈이나 접힌 곳 그늘(어두운 세로 골)이
+    있으며, 왼쪽·오른쪽 반 모두에 글자가 꽤 있다. 판단은 사용자에게 묻는 데만 쓴다(저절로 나누지 않는다)."""
+    h, w = flat.shape[:2]
+    if not (1.15 <= w / h <= 2.1):
+        return None
+    g = cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    g = cv2.resize(g, (800, max(50, int(800 * h / w))), interpolation=cv2.INTER_AREA)
+    hh, ww = g.shape
+    band = g[int(0.08 * hh):int(0.92 * hh)]
+    bg = cv2.GaussianBlur(band, (0, 0), 12)
+    ink = (band < bg - 25).astype(np.float32)            # 글자(주변보다 어두운 작은 것)
+    prof = cv2.GaussianBlur(ink.mean(0)[None, :], (0, 0), 3)[0]
+    bright = cv2.GaussianBlur(band.mean(0)[None, :], (0, 0), 4)[0]
+    a, b = int(0.4 * ww), int(0.6 * ww)
+    L = float(prof[int(0.08 * ww):int(0.4 * ww)].mean())
+    R = float(prof[int(0.6 * ww):int(0.92 * ww)].mean())
+    if min(L, R) < 0.012:
+        return None
+    xg = a + int(np.argmin(prof[a:b]))                     # 글자가 가장 적은 세로 줄
+    gap = prof[xg] < 0.2 * min(L, R)
+    side = 0.5 * (np.percentile(bright[int(0.15 * ww):int(0.4 * ww)], 70) + np.percentile(bright[int(0.6 * ww):int(0.85 * ww)], 70))
+    xs = a + int(np.argmin(bright[a:b]))                   # 가장 어두운 세로 골(책이 접힌 곳 그늘)
+    shadow = bright[xs] < side - 18 and abs(xs - xg) < 0.06 * ww
+    if not (gap or shadow):
+        return None
+    return float((xs if shadow else xg) / ww)
+
+
 PAPER_A4 = True  # 앱 설정 "종이를 A4 비율로 펴기": 잰 비율이 A4에 가까우면 A4(1:√2)로 맞춘다
 A4_RANGE = (1.22, 1.62)        # 종이 테두리로 편 쪽: 이 안이면 A4로 본다(사진으로 잰 비율은 ±10%쯤 틀리곤 한다)
 A4_RANGE_WHOLE = (1.33, 1.50)  # 사진 전체를 쪽으로 쓴 경우(잘라 낸 스캔·화면 캡처): 화면 비율(16:10=1.6)은 건드리지 않게 좁게
@@ -5529,6 +5559,13 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
     u = W / 1654.0  # 길이 임계값의 기준 단위(A4 200dpi에서 1)
     rules, work = extract_rules(flat, u)
     stats.update(page_found=quad is not None, size=[W, H], page_mm=page_mm)
+    try:
+        sp = detect_spread(flat)
+        if sp:
+            stats["spread"] = round(sp, 4)
+            log(f"    펼친 책 두 쪽으로 보임(나눌 자리: 가로 {sp:.0%}) — 앱이 나눌지 묻는다")
+    except Exception as e:
+        log(f"    (두 쪽 찾기 실패: {e})")
     T["rectify"] = time.time() - t0
     progress(0.08, "용지 펴기")
     log(f"[1] 용지 {'검출' if quad is not None else '미검출(전체 사용)'} → {W}x{H}px")

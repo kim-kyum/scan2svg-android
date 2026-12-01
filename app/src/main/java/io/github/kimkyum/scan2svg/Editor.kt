@@ -185,7 +185,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
                 override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: android.text.Editable) { applyIndent(s) }
+                override fun afterTextChanged(s: android.text.Editable) { applyIndent(s); schedulePreview() }
             })
         }
         pe = e
@@ -263,7 +263,47 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         applyIndent(e.text)
     }
 
+    // ── 치는 대로 바로 보기: 치다가 0.7초 멈추면 지금 글을 뒤에서 적용해 쪽을 다시 그린다(줄이 늘면 아래 내용이 밀리는 것까지).
+    //    되돌리기 목록에는 넣지 않는다 — '완료'를 누르면 한 작업으로 들어가고, '취소'면 원래대로 다시 그린다.
+    private var previewing = false
+    private var previewDirty = false
+    private var previewApplied = false
+    private val previewRun = Runnable { runPreview() }
+
+    private fun schedulePreview() {
+        pageView.removeCallbacks(previewRun)
+        pageView.postDelayed(previewRun, 700)
+    }
+
+    private fun paraIds(ps: List<JSONObject>) = JSONArray().also { ids ->
+        for (p in ps) p.optJSONArray("ids")?.let { for (i in 0 until it.length()) ids.put(it.getString(i)) }
+    }
+
+    private fun runPreview() {
+        val e = pe ?: return
+        val d = doc ?: return
+        val p = page ?: return
+        if (busy) { schedulePreview(); return }
+        if (previewing) { previewDirty = true; return }
+        val txt = e.text.toString().replace("\r", "")
+        if (txt == peOrig && !previewApplied) return
+        val list = JSONArray().apply {
+            edits.forEach { put(it) }
+            if (txt != peOrig) put(JSONObject().put("op", "para").put("ids", paraIds(peParas)).put("text", txt))
+        }
+        previewing = true
+        previewApplied = txt != peOrig
+        val my = seq
+        Engine.background({ Pipeline.applyEdits(a, p.dir(d), list) }) { _ ->
+            previewing = false
+            if (page !== p || my != seq) return@background   // 그 사이 확정된 작업이 있으면 그쪽 그림이 맞다
+            if (pe != null) pageView.reload()
+            if (previewDirty && pe != null) { previewDirty = false; schedulePreview() }
+        }
+    }
+
     private fun closePara() {
+        pageView.removeCallbacks(previewRun)
         val e = pe ?: return
         (a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
             .hideSoftInputFromWindow(e.windowToken, 0)
@@ -277,12 +317,15 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         val e = pe ?: return
         val txt = e.text.toString().replace("\r", "")
         val ps = peParas
+        val shown = previewApplied
+        previewApplied = false; previewDirty = false
         closePara()
         buildBar()
-        if (!apply || txt == peOrig) return
-        val ids = JSONArray()
-        for (p in ps) p.optJSONArray("ids")?.let { for (i in 0 until it.length()) ids.put(it.getString(i)) }
-        commit(JSONObject().put("op", "para").put("ids", ids).put("text", txt))
+        if (!apply || txt == peOrig) {
+            if (shown) commit(null)   // 미리 보여 준 것을 걷어 내고 원래대로
+            return
+        }
+        commit(JSONObject().put("op", "para").put("ids", paraIds(ps)).put("text", txt))
     }
 
     private fun item(id: String) = items.firstOrNull { it.optString("id") == id }
@@ -480,10 +523,15 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         act("move") { it.put("dx", dx.toDouble()).put("dy", dy.toDouble()) }
     }
 
+    /** 고치는 중에 들어온 작업(옮기기 등) — 앞 작업이 끝나면 차례로 */
+    // 작업은 들어오는 즉시 목록·파일에 적고(쪽을 넘겨도 잃지 않게), 적용은 Engine의 한 줄짜리 일꾼이 차례로 한다.
+    // 화면 갱신(고르기 다시 하기 등)은 가장 나중 작업이 끝났을 때만.
+    private var jobs = 0
+    private var seq = 0
+
     private fun commit(op: JSONObject?) {
         val d = doc ?: return
         val p = page ?: return
-        if (busy) return
         if (op != null) { edits.add(op); redo.clear() }
         val keepId = when {
             op == null -> null
@@ -495,17 +543,21 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
         }
         val list = JSONArray().apply { edits.forEach { put(it) } }
         try { editsFile()!!.writeText(list.toString(1)) } catch (_: Exception) {}
+        jobs++
+        val my = ++seq
         busy = true
         onBusy("고치는 중…")
         Engine.background({ Pipeline.applyEdits(a, p.dir(d), list) }) { r ->
-            busy = false
-            onBusy(null)
+            jobs--
+            busy = jobs > 0
+            if (!busy) onBusy(null)
             if (page !== p) return@background
             if (!r.optBoolean("ok")) {
                 Ui.toast(a, "고치지 못했습니다: " + r.optString("error"))
             } else if ((r.optJSONArray("failed")?.length() ?: 0) > 0 && op != null) {
                 Ui.toast(a, "이 작업은 적용되지 않았습니다")
             }
+            if (my != seq) return@background   // 뒤에 또 작업이 있다 — 화면은 그 작업이 끝날 때
             loadIndex()
             pageView.reload()
             if (keepId != null && (keepId.startsWith("block:") || keepId.startsWith("frame:"))) {

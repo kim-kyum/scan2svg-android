@@ -6,6 +6,11 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- 안드로이드 9 이하에서 '문서/Scanote' 폴더에 저장할 때만 필요(10부터는 권한 없이 저장한다) -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- 다른 앱으로 옮기거나 화면을 꺼도 변환이 이어지게: 변환하는 동안만 알림이 뜨는 포그라운드 서비스 + CPU 깨움 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
         <intent>
@@ -51,6 +56,11 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:exported="false" />
+
+        <service
+            android:name=".ConvertService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

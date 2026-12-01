@@ -36,7 +36,10 @@ SCHEMES = {
 }
 USE = "2. 바탕 진한 베이지 + 밝은 종이"   # 1025: 사용자가 고름("종이 자체도 배경이랑 대비되면 좋겠다")
 
-sc = S.project(S.build(S.COMPS["P"]))
+# 크기: 1.0 = 동그라미 아이콘의 안전 지대(반지름 33) 안. 1029까지 1.0이었는데 "아이콘에 너무 작게 들어간다"(사용자) →
+# 1030부터 키움. 아이콘 가면은 반지름 36이라 1.08이면 샤프 양 끝이 가면 가장자리에 거의 닿는다.
+FIT = float(os.environ.get("ICON_FIT", "1.08"))
+sc = S.project(S.build(dict(S.COMPS["P"], fit=FIT)))
 
 # ---- 그릴 것 목록(그리는 순서 그대로) ----
 # ("fill", tone, [다각형…]) / ("line", tone, alpha, width, pts, closed) / ("clip_fill", tone, [자를 다각형…], [다각형…])

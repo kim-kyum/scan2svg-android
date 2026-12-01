@@ -216,6 +216,7 @@ object Engine {
         Store.save(doc)
         notify(doc, page)
         val app = ctx.applicationContext
+        ConvertService.sync(app)   // 다른 앱으로 가도 변환이 이어지게(알림의 '변환 중')
         worker.execute {
             try {
                 if (Store.get(app, doc.id)?.page(page.id) == null) return@execute  // 그 사이 지워짐
@@ -254,6 +255,7 @@ object Engine {
                     page.heightPx = px?.optInt(1) ?: 0
                     page.seconds = st.optDouble("total_sec", 0.0)
                     page.textLines = st.optJSONObject("counts")?.optInt("text_lines") ?: 0
+                    page.spread = st.optDouble("spread", 0.0).takeIf { !it.isNaN() } ?: 0.0
                     page.status = Page.STATUS_DONE
                     if (page.kind == Page.KIND_PDF) page.bg = Page.BG_VECTOR   // 재구성한 PDF 쪽은 재구성 보기로
                     page.message = "완료 — 글자 ${page.textLines}줄 (${"%.0f".format(page.seconds)}초)"
@@ -275,6 +277,7 @@ object Engine {
                 synchronized(queued) { queued.remove(key) }
                 if (Store.get(app, doc.id)?.page(page.id) != null) Store.save(doc)
                 notify(doc, page)
+                main.post { ConvertService.sync(app) }
             }
         }
     }

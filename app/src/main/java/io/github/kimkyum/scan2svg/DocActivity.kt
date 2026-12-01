@@ -527,8 +527,50 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
             val dir = p.dir(doc)
             Engine.background({ Pipeline.warmEdit(this, dir) }) {}
         }
+        if (p.done && p.spread > 0 && !p.spreadAsked) askSplit(p)
     }
     private val warmed = HashSet<String>()
+
+    /** 펼친 책 두 쪽으로 보이는 쪽: 왼쪽·오른쪽으로 나눌지 한 번 묻는다 */
+    private fun askSplit(p: Page) {
+        p.spreadAsked = true
+        Store.save(doc)
+        AlertDialog.Builder(this).setTitle("두 쪽으로 나눌까요?")
+            .setMessage("이 사진은 책처럼 두 쪽이 펼쳐진 것 같아요. 왼쪽과 오른쪽을 따로 쪽으로 나눠 다시 변환할까요?\n\n" +
+                "나누면 이 쪽 대신 두 쪽이 들어갑니다(이 쪽에 한 필기·고친 내용은 옮겨지지 않아요).")
+            .setPositiveButton("두 쪽으로 나누기") { _, _ -> splitPage(p) }
+            .setNegativeButton("그대로 두기", null).show()
+    }
+
+    private fun splitPage(p: Page) {
+        val scan = p.scan(doc)
+        val frac = p.spread
+        Engine.background({
+            val bmp = android.graphics.BitmapFactory.decodeFile(scan.path) ?: return@background null
+            val sx = (bmp.width * frac).toInt().coerceIn(1, bmp.width - 1)
+            val parts = listOf(android.graphics.Bitmap.createBitmap(bmp, 0, 0, sx, bmp.height),
+                android.graphics.Bitmap.createBitmap(bmp, sx, 0, bmp.width - sx, bmp.height))
+            parts.mapIndexed { k, b ->
+                File(cacheDir, "split_${System.currentTimeMillis()}_$k.jpg").also { f ->
+                    f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+                    b.recycle()
+                }
+            }.also { bmp.recycle() }
+        }) { got ->
+            val files = got ?: run { Ui.toast(this, "스캔 그림을 읽지 못해 나누지 못했습니다"); return@background }
+            val at = doc.pages.indexOf(p)
+            if (at < 0) { files.forEach { it.delete() }; return@background }
+            val a = Store.addPage(doc, files[0], at + 1)
+            val b = Store.addPage(doc, files[1], at + 2)
+            files.forEach { it.delete() }
+            Store.deletePage(doc, p)
+            Engine.enqueue(this, doc, a)
+            Engine.enqueue(this, doc, b)
+            refreshStrip()
+            showPage(at)
+            Ui.toast(this, "두 쪽으로 나눴습니다 — 변환은 뒤에서 이어집니다")
+        }
+    }
 
     private fun setViewMode(m: PageView.Mode) {
         val p = current() ?: return

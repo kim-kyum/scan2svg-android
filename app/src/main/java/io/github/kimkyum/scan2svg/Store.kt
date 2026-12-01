@@ -34,6 +34,8 @@ class Page(
     var paper: String = "",               // 노트 쪽의 속지: plain, lined, grid, dot
     var pdfName: String = "",             // 불러온 PDF 파일(묶음 폴더 안) — 화면에는 이 PDF를 그대로(선명하게) 그린다
     var pdfIndex: Int = 0,
+    var spread: Double = 0.0,             // 펼친 책 두 쪽으로 보이면 나눌 자리(스캔 가로 비율 0..1), 아니면 0
+    var spreadAsked: Boolean = false,     // 나눌지 이미 물었다
 ) {
     /** 변환하지 않고 그대로 쓰는 쪽(불러온 PDF, 빈 노트) */
     val isSheet get() = kind != KIND_PHOTO
@@ -56,6 +58,7 @@ class Page(
         .put("id", id).put("status", status).put("bg", bg).put("message", message)
         .put("w", widthPx).put("h", heightPx).put("sec", seconds).put("lines", textLines).put("tries", tries).put("scan", scanReady)
         .put("kind", kind).put("paper", paper).put("pdf", pdfName).put("pi", pdfIndex)
+        .put("spread", spread).put("spreadAsked", spreadAsked)
 
     companion object {
         const val STATUS_QUEUED = "queued"
@@ -73,6 +76,7 @@ class Page(
             o.getString("id"), o.optString("status", STATUS_QUEUED), o.optString("bg", BG_VECTOR),
             o.optString("message"), o.optInt("w"), o.optInt("h"), o.optDouble("sec", 0.0), o.optInt("lines"), o.optInt("tries"), o.optBoolean("scan"),
             o.optString("kind", KIND_PHOTO), o.optString("paper"), o.optString("pdf"), o.optInt("pi"),
+            o.optDouble("spread", 0.0), o.optBoolean("spreadAsked"),
         )
     }
 }
@@ -142,11 +146,11 @@ object Store {
     }
 
     /** 사진 파일을 새 쪽으로 넣는다(복사). 변환은 Engine이 따로 한다. */
-    fun addPage(doc: Doc, photo: File): Page = synchronized(lock) {
+    fun addPage(doc: Doc, photo: File, at: Int = -1): Page = synchronized(lock) {
         val p = Page(newId())
         p.dir(doc).mkdirs()
         photo.copyTo(p.src(doc), overwrite = true)
-        doc.pages.add(p)
+        if (at in 0..doc.pages.size) doc.pages.add(at, p) else doc.pages.add(p)
         doc.save()
         p
     }
