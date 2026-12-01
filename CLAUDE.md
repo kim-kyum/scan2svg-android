@@ -192,6 +192,9 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
   - **UI 로우폴리**: `Ui.PolyBox`(SketchBox 대신) — 모서리를 비스듬히 자른 칸 + 옅은 삼각형 면(위 삼각형 밝게·아래 어둡게) + 곧은 가는 테두리. 
     `Ui.round`가 모두 이것. 셔터는 팔각형. 글 고치기 칸은 면 없이(facets=false). 대화상자 창 자체의 둥근 모서리는 테마 기본 그대로.
     모양 확인용 `D:\AndroidBuild\dev_local\polybox_mock.py`(기기 없이 같은 계산으로 그림).
+- 2026-12-01 0.1.1025 (사용자: "로고에서 종이 자체도 배경이랑 색이 대비되면 좋겠다" → 배합 시안 6개 중 **2번**):
+  `dev/make_icon.py`가 아이콘 바탕색과 종이(톤 0) 색을 따로 정함(`SCHEMES`, 고른 것 `USE`). 낮: 바탕 #D9CCB0(진한 베이지) + 종이 #FBF8F2,
+  다크: 바탕 #1C1C1C + 종이 #3B372F(짙은 회갈색) + 샤프 베이지. 배합 시안 다시 보기: `python dev/make_icon.py --sheet <png>`.
 - **PC에서 글자까지 시험**: Tesseract 대신 Windows 내장 OCR(한국어)로 `D:\AndroidBuild\dev_local\run_winocr.py <사진> <출력>`(앱 글꼴만 씀).
   ML Kit와 결과가 달라 글자 정확도는 기기에서 확인해야 한다
 - 실제 문제지 사진에서 인식이 아직 많이 부족하다(기울인 수식 글자 A·B가 섞인 줄, 연필 손글씨)
