@@ -206,6 +206,12 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
     `PRINCIPAL`(원래 사진 가운데)·`FULL_MAX`로 → 다시 변환해도 결과 같음(diag11 두 번 돌려 차이 평균 2).
   - **카메라**: 자동 찍기 단추를 칠한 단추로(왼쪽 아래 "자동 찍기: 켬/끔"), 설정에 '카메라 자동 찍기'(`auto_shoot`)·'소리 없이 찍기'(`silent_shot`, 끄면
     ImageCapture 최고 화질 + quad.txt도 저장). 종이가 화면의 22% 미만이면 "더 가까이" 안내(diag11은 종이가 사진 폭의 30% — 글자 13px).
+- 2026-12-01 0.1.1027 (사용자: "코딩 글꼴이랑 한국인이 많이 쓰는 글꼴 추가"): 글꼴 277 → 304개(+62MB, 모두 원본 그대로 `=`).
+  나눔바른고딕(Light·Regular·Bold)·나눔바른펜(R·B)·나눔스퀘어 네오(aLt·dEb·eHv, 네이버 OFL), 페이퍼로지 3~9(PT&, OFL),
+  D2Coding·Bold(네이버 OFL), Cascadia Code(Regular·Bold·Italic, OFL), Hack(MIT), JetBrains Mono Bold·Italic, Fira Mono(R·M·B).
+  목록은 `ci/fonts_1027.txt`(→ `ci/fonts.txt` 끝에도), 라이선스는 `ci/licenses/`·assets LICENSES.txt에 덧붙임.
+  받은 zip은 `D:\AndroidBuild\fontdl`(+ `fonts-src/` 캐시). 리디바탕·에스코어드림·지마켓 산스·KoPub·함초롬은 라이선스 미확인이라 뺌.
+  `make_static_fonts.py`: zip 안 글꼴의 파일 이름을 zip 이름 없이.
 - **PC에서 글자까지 시험**: Tesseract 대신 Windows 내장 OCR(한국어)로 `D:\AndroidBuild\dev_local\run_winocr.py <사진> <출력>`(앱 글꼴만 씀).
   ML Kit와 결과가 달라 글자 정확도는 기기에서 확인해야 한다
 - 실제 문제지 사진에서 인식이 아직 많이 부족하다(기울인 수식 글자 A·B가 섞인 줄, 연필 손글씨)

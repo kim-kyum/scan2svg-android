@@ -1,0 +1,30 @@
+# 1027에 더한 글꼴(사용자: "코딩 글꼴이랑 한국인이 많이 쓰는 글꼴 추가") — ci/fonts.txt 끝에도 같은 줄이 있다.
+# 모두 원본 그대로(=). 한글: 네이버 나눔바른고딕·나눔바른펜·나눔스퀘어 네오(빠진 굵기), 페이퍼로지(PT&, OFL).
+# 코딩: D2Coding(네이버), Cascadia Code(Microsoft), Hack, JetBrains Mono(굵게·기울임), Fira Mono.
+zip:https://hangeul.pstatic.net/hangeul_static/webfont/zips/nanum-barun-gothic.zip!NanumBarunGothicLight.ttf | =
+zip:https://hangeul.pstatic.net/hangeul_static/webfont/zips/nanum-barun-gothic.zip!NanumBarunGothic.ttf | =
+zip:https://hangeul.pstatic.net/hangeul_static/webfont/zips/nanum-barun-gothic.zip!NanumBarunGothicBold.ttf | =
+zip:https://hangeul.pstatic.net/hangeul_static/webfont/zips/nanum-barun-pen.zip!NanumBarunpenR.ttf | =
+zip:https://hangeul.pstatic.net/hangeul_static/webfont/zips/nanum-barun-pen.zip!NanumBarunpenB.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo/NanumSquareNeo-aLt.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo/NanumSquareNeo-dEb.ttf | =
+url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo/NanumSquareNeo-eHv.ttf | =
+zip:https://github.com/Freesentation/paperlogy/raw/main/Paperlogy-1.001.zip!Paperlogy-3Light.ttf | =
+zip:https://github.com/Freesentation/paperlogy/raw/main/Paperlogy-1.001.zip!Paperlogy-4Regular.ttf | =
+zip:https://github.com/Freesentation/paperlogy/raw/main/Paperlogy-1.001.zip!Paperlogy-5Medium.ttf | =
+zip:https://github.com/Freesentation/paperlogy/raw/main/Paperlogy-1.001.zip!Paperlogy-6SemiBold.ttf | =
+zip:https://github.com/Freesentation/paperlogy/raw/main/Paperlogy-1.001.zip!Paperlogy-7Bold.ttf | =
+zip:https://github.com/Freesentation/paperlogy/raw/main/Paperlogy-1.001.zip!Paperlogy-8ExtraBold.ttf | =
+zip:https://github.com/Freesentation/paperlogy/raw/main/Paperlogy-1.001.zip!Paperlogy-9Black.ttf | =
+zip:https://github.com/naver/d2codingfont/releases/download/VER1.4.0/D2Coding-Ver1.4.0-20261003.zip!D2Coding/D2Coding-Ver1.4.0-20261003.ttf | =
+zip:https://github.com/naver/d2codingfont/releases/download/VER1.4.0/D2Coding-Ver1.4.0-20261003.zip!D2Coding/D2CodingBold-Ver1.4.0-20261003.ttf | =
+zip:https://github.com/microsoft/cascadia-code/releases/download/v2407.24/CascadiaCode-2407.24.zip!ttf/static/CascadiaCode-Regular.ttf | =
+zip:https://github.com/microsoft/cascadia-code/releases/download/v2407.24/CascadiaCode-2407.24.zip!ttf/static/CascadiaCode-Bold.ttf | =
+zip:https://github.com/microsoft/cascadia-code/releases/download/v2407.24/CascadiaCode-2407.24.zip!ttf/static/CascadiaCode-Italic.ttf | =
+zip:https://github.com/source-foundry/Hack/releases/download/v3.003/Hack-v3.003-ttf.zip!ttf/Hack-Regular.ttf | =
+zip:https://github.com/source-foundry/Hack/releases/download/v3.003/Hack-v3.003-ttf.zip!ttf/Hack-Bold.ttf | =
+zip:https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip!fonts/ttf/JetBrainsMono-Bold.ttf | =
+zip:https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip!fonts/ttf/JetBrainsMono-Italic.ttf | =
+ofl/firamono/FiraMono-Regular.ttf | =
+ofl/firamono/FiraMono-Medium.ttf | =
+ofl/firamono/FiraMono-Bold.ttf | =

@@ -90,6 +90,13 @@ def _lic_key(path):
 
 
 DEJAVU = "https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip"
+NANUM_BARUN_GOTHIC = "https://hangeul.pstatic.net/hangeul_static/webfont/zips/nanum-barun-gothic.zip"
+NANUM_BARUN_PEN = "https://hangeul.pstatic.net/hangeul_static/webfont/zips/nanum-barun-pen.zip"
+PAPERLOGY = "https://github.com/Freesentation/paperlogy/raw/main/Paperlogy-1.001.zip"
+D2CODING = "https://github.com/naver/d2codingfont/releases/download/VER1.4.0/D2Coding-Ver1.4.0-20261003.zip"
+CASCADIA = "https://github.com/microsoft/cascadia-code/releases/download/v2407.24/CascadiaCode-2407.24.zip"
+HACK = "https://github.com/source-foundry/Hack/releases/download/v3.003/Hack-v3.003-ttf.zip"
+JETBRAINS = "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip"
 LICENSE_FILES = {
     "gh:orioncactus/pretendard/main": ["gh:orioncactus/pretendard/main/LICENSE"],
     "gh:sun-typeface/SUIT/main": ["gh:sun-typeface/SUIT/main/LICENSE", "gh:sun-typeface/SUIT/main/OFL.txt"],
@@ -103,6 +110,14 @@ LICENSE_FILES = {
     "url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo": ["local:ci/licenses/naver-OFL.txt"],
     "url:https://hangeul.pstatic.net/hangeul_static/webfont/NanumHuman": ["local:ci/licenses/naver-OFL.txt"],
     "gh:wanteddev/wanted-sans/main": ["gh:wanteddev/wanted-sans/main/OFL.txt"],
+    # 1027: 많이 쓰는 한글 글꼴·코딩 글꼴(모두 원본 그대로)
+    "zip:" + NANUM_BARUN_GOTHIC: ["local:ci/licenses/naver-OFL.txt"],
+    "zip:" + NANUM_BARUN_PEN: ["local:ci/licenses/naver-OFL.txt"],
+    "zip:" + PAPERLOGY: ["local:ci/licenses/paperlogy-OFL.txt"],
+    "zip:" + D2CODING: ["zip:" + D2CODING + "!OFL.txt"],
+    "zip:" + CASCADIA: ["gh:microsoft/cascadia-code/main/LICENSE"],
+    "zip:" + HACK: ["gh:source-foundry/Hack/master/LICENSE.md"],
+    "zip:" + JETBRAINS: ["zip:" + JETBRAINS + "!OFL.txt"],
 }
 
 
@@ -176,7 +191,8 @@ def main(listing, out_dir, src=None):
         try:
             data = fetch(path, src)
             licenses.add(_lic_key(path))
-            base = os.path.basename(path).replace("[", "_").replace("]", "").replace(",", "_")
+            base = os.path.basename(path.split("!", 1)[1] if path.startswith("zip:") else path)
+            base = base.replace("[", "_").replace("]", "").replace(",", "_")
             if family == "=":
                 outs = [(base, data)]
             elif not family:

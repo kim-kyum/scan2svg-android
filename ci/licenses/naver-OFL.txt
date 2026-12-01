@@ -1,4 +1,5 @@
-MaruBuri (마루 부리), NanumSquare (나눔스퀘어)
+MaruBuri (마루 부리), NanumSquare (나눔스퀘어), NanumSquare Neo (나눔스퀘어 네오), NanumHuman (나눔휴먼),
+NanumBarunGothic (나눔바른고딕), NanumBarunpen (나눔바른펜)
 Copyright (c) NAVER Corporation (https://www.navercorp.com/).
 Distributed by NAVER at https://hangeul.naver.com/fonts.
 These fonts are included in this app as the original, unmodified files.
