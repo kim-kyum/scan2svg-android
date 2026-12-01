@@ -178,6 +178,11 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
     diag7의 'python scan2svg.py photo.jpg …'가 DejaVu Sans Mono 글자로 바뀜.
   - **원**: 이심률이 낮은 타원(두 반지름 차 8% 안)은 원으로. **원 떼어 내기** `_circle_split`: 다른 도형으로 안 맞는 덩어리에서 허프 원을 찾아
     (둘레의 80% 이상에 잉크) 원 테두리를 따로 떼고 나머지(행성 고리 등)는 따로 맞추거나 경로로.
+- 2026-12-01 0.1.1023 (사용자: "로고 실제로 보니 아쉽다 → 시안 여러 개, 펜을 키워 꽉 차게" → 시안 모음 2판에서 **13번** 고름):
+  아이콘을 **로우폴리 3톤**으로 바꿈(스케치판은 git 기록에). 장면은 `dev/icon_scene.py`(3D 종이 삼각형 그물 + 로트링 600 비율 육각·팔각 샤프,
+  70°로 내려다본 직교 투영, 왼쪽 위 빛, 화가 순서). `dev/make_icon.py`가 `COMPS["P"]`를 3톤(바탕/0.38/잉크)으로 벡터 XML에 옮김:
+  같은 톤이 이어지는 면은 한 path(이음새 없게) + 같은 색 0.12 테두리, 샤프 그림자는 `<clip-path>`로 종이 위에만.
+  시안 모음 다시 그리기: `python dev/icon_scene.py <폴더> [번호…]`(시안 번호는 STYLES 순서).
 - **PC에서 글자까지 시험**: Tesseract 대신 Windows 내장 OCR(한국어)로 `D:\AndroidBuild\dev_local\run_winocr.py <사진> <출력>`(앱 글꼴만 씀).
   ML Kit와 결과가 달라 글자 정확도는 기기에서 확인해야 한다
 - 실제 문제지 사진에서 인식이 아직 많이 부족하다(기울인 수식 글자 A·B가 섞인 줄, 연필 손글씨)
