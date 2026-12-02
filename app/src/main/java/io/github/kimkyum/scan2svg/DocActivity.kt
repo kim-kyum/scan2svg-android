@@ -562,10 +562,12 @@ class DocActivity : Activity(), Engine.Listener, PageView.Callback {
             if (at < 0) { files.forEach { it.delete() }; return@background }
             val a = Store.addPage(doc, files[0], at + 1)
             val b = Store.addPage(doc, files[1], at + 2)
+            a.flat = true; b.flat = true   // 이미 편 스캔의 반쪽: 다시 종이를 찾지 않는다(안쪽 상자를 종이로 잘라 도형이 빠지던 것)
             files.forEach { it.delete() }
             Store.deletePage(doc, p)
-            Engine.enqueue(this, doc, a)
-            Engine.enqueue(this, doc, b)
+            // 나눈 두 쪽을 한 묶음으로 대기 줄 맨 앞에(왼쪽 → 오른쪽 차례). 앞에 넣으므로 오른쪽을 먼저 넣는다
+            Engine.enqueue(this, doc, b, front = true)
+            Engine.enqueue(this, doc, a, front = true)
             refreshStrip()
             showPage(at)
             Ui.toast(this, "두 쪽으로 나눴습니다 — 변환은 뒤에서 이어집니다")

@@ -25,6 +25,8 @@ import math
 import os
 import pickle
 
+import cv2
+
 import numpy as np
 
 import scan2svg as S
@@ -174,8 +176,177 @@ def write_index(page_dir, page):
             items.append(it)
     blocks = _blocks_index(page.get("blocks") or [], items)
     paras = _paras_index(page)
+    try:
+        idmap = write_idmap(page_dir, page)
+    except Exception:
+        idmap = None
     with open(os.path.join(page_dir, "elements.json"), "w", encoding="utf-8") as f:
-        json.dump(dict(W=W, H=H, items=items, blocks=blocks, paras=paras), f, ensure_ascii=False)
+        json.dump(dict(W=W, H=H, items=items, blocks=blocks, paras=paras, idmap=idmap), f, ensure_ascii=False)
+
+
+# ───────────────────────── 요소 지도(누른 곳·끄는 그림) ─────────────────────────
+IDMAP_SIDE = 1200   # 지도의 긴 변(쪽 좌표를 이만큼으로 줄여 저장)
+
+
+_T4 = np.linspace(0, 1, 5)[1:]
+_B4 = np.stack([(1 - _T4) ** 3, 3 * (1 - _T4) ** 2 * _T4, 3 * (1 - _T4) * _T4 ** 2, _T4 ** 3], 1)   # (4 점, 4 조절점)
+
+
+def _flat_fast(sp):
+    """S.flatten_subpath와 같은 모양을 한 번의 행렬 곱으로(직선은 양 끝이 같은 3차 곡선으로 본다)."""
+    cur = np.asarray(sp[0], np.float64)
+    ctrl = []
+    for seg in sp[1:]:
+        if seg[0] == "L":
+            p = np.asarray(seg[1], np.float64)
+            ctrl.append((cur, cur, p, p))
+        else:
+            ctrl.append((cur, np.asarray(seg[1], np.float64), np.asarray(seg[2], np.float64), np.asarray(seg[3], np.float64)))
+        cur = np.asarray(seg[-1], np.float64)
+    if not ctrl:
+        return np.asarray([sp[0]], np.float64)
+    C = np.asarray(ctrl)                       # (k, 4, 2)
+    pts = np.einsum("tj,kjd->ktd", _B4, C).reshape(-1, 2)
+    return np.vstack([np.asarray(sp[0], np.float64)[None], pts])
+
+
+def _el_alpha(el, W, H, M=None):
+    """요소 하나가 그려지는 자리: (x0, y0, 0..1 알파 배열) — 쪽 좌표. M: 위에 덧붙는 변환(묶음의 xf)."""
+    t = el["type"]
+    if t == "text":
+        b = bbox(el, W, H)
+        x0, y0 = max(0, int(b[0]) - 2), max(0, int(b[1]) - 2)
+        x1, y1 = min(W, int(math.ceil(b[2])) + 2), min(H, int(math.ceil(b[3])) + 2)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        return x0, y0, S.text_alpha(el, x0, y0, x1, y1)
+    if t == "math":
+        P = np.vstack(el["polys"]) * el["s"] + (el["tx"], el["ty"])
+        x0, y0 = max(0, int(P[:, 0].min()) - 1), max(0, int(P[:, 1].min()) - 1)
+        x1, y1 = min(W, int(P[:, 0].max()) + 2), min(H, int(P[:, 1].max()) + 2)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        return x0, y0, S._math_raster(el["polys"], el["s"], el["tx"] - x0, el["ty"] - y0, x1 - x0, y1 - y0)
+    if t == "image":
+        x0, y0 = int(el["x"]), int(el["y"])
+        a = el["alpha"].astype(np.float32) / 255.0
+    elif t == "path":
+        # 윤곽 조각이 많으므로 곡선을 한꺼번에 펴서 빨리 칠한다(지도에는 부드러운 가장자리가 필요 없다)
+        polys = [_flat_fast(sp) for sp in el["subpaths"]]
+        polys = [q for q in polys if len(q) >= 3]
+        if not polys:
+            return None
+        P = np.vstack(polys)
+        x0, y0 = max(0, int(P[:, 0].min()) - 1), max(0, int(P[:, 1].min()) - 1)
+        x1, y1 = min(W, int(P[:, 0].max()) + 2), min(H, int(P[:, 1].max()) + 2)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        m8 = np.zeros((y1 - y0, x1 - x0), np.uint8)
+        cv2.fillPoly(m8, [np.round((q - (x0, y0)) * 4).astype(np.int32) for q in polys], 255, lineType=cv2.LINE_8, shift=2)
+        a = m8.astype(np.float32) / 255.0
+    else:
+        x0, y0, x1, y1 = S.el_bbox(dict(el, xf=None), W, H)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        a = S.shape_mask(el, (y1 - y0, x1 - x0), x0, y0).astype(np.float32) / 255.0
+    m = el.get("xf")
+    if M is not None:
+        m = _mul(M, m) if m else M
+    if m and any(abs(v - w) > 1e-6 for v, w in zip(m, (1, 0, 0, 1, 0, 0))):
+        h, w = a.shape[:2]
+        c = _xf_apply(m, [(x0, y0), (x0 + w, y0), (x0 + w, y0 + h), (x0, y0 + h)])
+        X0, Y0 = max(0, int(min(p[0] for p in c)) - 1), max(0, int(min(p[1] for p in c)) - 1)
+        X1, Y1 = min(W, int(max(p[0] for p in c)) + 2), min(H, int(max(p[1] for p in c)) + 2)
+        if X1 <= X0 or Y1 <= Y0:
+            return None
+        a0, b0, c0, d0, e0, f0 = m
+        # 조각 좌표(u,v) → 쪽: x = a(u+x0) + c(v+y0) + e - X0
+        A = np.float32([[a0, c0, a0 * x0 + c0 * y0 + e0 - X0], [b0, d0, b0 * x0 + d0 * y0 + f0 - Y0]])
+        a = cv2.warpAffine(a, A, (X1 - X0, Y1 - Y0), flags=cv2.INTER_LINEAR)
+        return X0, Y0, a
+    return x0, y0, a
+
+
+_IDMAP_CACHE = {}
+
+
+def _sig(el, M, s):
+    """요소의 모양을 바꾸는 값들(편집이 바꾸는 것만) — 같으면 지도 조각을 다시 그리지 않는다."""
+    fc = el.get("face")
+    return (el["id"], el["type"], s, M and tuple(M), el.get("xf") and tuple(el["xf"]),
+            tuple(round(float(el[k]), 3) for k in ("x", "y", "cx", "cy", "tx", "ty", "s", "size", "wsp", "w", "h", "rx", "ry")
+                  if isinstance(el.get(k), (int, float))),
+            el.get("text"), fc.label if fc is not None and hasattr(fc, "label") else None,
+            len(el.get("subpaths") or ()), id(el.get("polys")) if el["type"] == "math" else None)
+
+
+def _small_mask(el, W, H, M, s, w2, h2):
+    """요소의 자리를 지도 크기로 줄인 (X0, Y0, bool 배열) 또는 False(그려지는 것이 없음)."""
+    r = _el_alpha(el, W, H, M)
+    if r is None:
+        return False
+    x0, y0, a = r
+    h, w = a.shape[:2]
+    if h == 0 or w == 0:
+        return False
+    X0, Y0 = int(x0 * s), int(y0 * s)
+    X1, Y1 = min(w2, int(math.ceil((x0 + w) * s))), min(h2, int(math.ceil((y0 + h) * s)))
+    if X1 <= X0 or Y1 <= Y0:
+        return False
+    # 줄일 때 가는 선이 사라지지 않게: 칸 안의 최댓값
+    small = cv2.resize(cv2.dilate(a, np.ones((3, 3), np.uint8)) if s < 0.75 else a, (X1 - X0, Y1 - Y0),
+                       interpolation=cv2.INTER_AREA)
+    on = small > 0.25
+    if not on.any():
+        return False
+    return X0, Y0, on
+
+
+def write_idmap(page_dir, page):
+    """쪽의 픽셀마다 '맨 위에 그려진 요소'의 번호를 적은 지도(idmap.bin = zlib(uint16 LE), 줄인 크기).
+    앱은 이것으로 ① 누른 곳에 실제로 그려진 요소를 고르고(큰 상자가 작은 요소를 가리지 않게)
+    ② 끌 때 고른 요소의 픽셀만 떠서 옮긴다(파란 상자 안의 다른 요소는 그대로)."""
+    import zlib
+    W, H = page["W"], page["H"]
+    s = min(1.0, IDMAP_SIDE / float(max(W, H)))
+    w2, h2 = max(1, int(round(W * s))), max(1, int(round(H * s)))
+    out = np.zeros((h2, w2), np.uint16)
+    ids = []
+    cache = _IDMAP_CACHE.setdefault(str(page_dir), {})
+    if len(cache) > 6000:
+        cache.clear()
+
+    def put(el, M=None):
+        if len(ids) >= 65534:
+            return
+        key = _sig(el, M, s)
+        r = cache.get(key)
+        if r is None:   # 고친 요소만 새로 그린다(앱의 파이썬은 계속 살아 있으므로 고치기마다 대부분 기억에서)
+            r = _small_mask(el, W, H, M, s, w2, h2)
+            cache[key] = r
+        if r is False:
+            return
+        X0, Y0, on = r
+        ids.append(el["id"])
+        out[Y0:Y0 + on.shape[0], X0:X0 + on.shape[1]][on] = len(ids)
+
+    for lid, _, els in page["layers"]:
+        for el in els:
+            if el.get("deleted"):
+                continue
+            if el["type"] == "group":
+                alive = [it for it in el["items"] if not it.get("deleted")]
+                if lid == "unread" and alive and all(it["type"] == "path" and not it.get("xf") for it in alive):
+                    # 읽지 못한 글자 윤곽(조각 수백 개)은 묶음 하나로 한 번에 그린다(빠르게). 앱도 묶음째 고른다
+                    put(dict(alive[0], id=el["id"], subpaths=[sp for it in alive for sp in it["subpaths"]]), el.get("xf"))
+                    continue
+                for it in alive:
+                    put(it, el.get("xf"))
+            else:
+                put(el)
+    with open(os.path.join(page_dir, "idmap.bin"), "wb") as f:
+        f.write(zlib.compress(out.astype("<u2").tobytes(), 6))
+    return dict(w=w2, h=h2, s=round(s, 6), ids=ids)
 
 
 # ───────────────────────── 문단(워드처럼 고치기) ─────────────────────────
@@ -288,6 +459,8 @@ def _paras_index(page):
         lines = _line_groups(els)
         left = min(L[0]["x"] for L in lines)
         right = max(_right(L[-1]) for L in lines)
+        if B.get("cell"):   # 표의 칸: 고치는 글 칸도 칸 너비까지
+            right = max(right, B["cell"][2] - max(3.0, 0.35 * lines[0][0]["size"]))
         for k, P in enumerate(_paragraphs(els, left, right)):
             first = P[0][0]
             fc = first["face"]
@@ -440,6 +613,9 @@ class _Page:
         blines = _line_groups(blk)
         left = min(L[0]["x"] for L in blines)
         right = max(_right(L[-1]) for L in blines)
+        Bk = next((b for b in self.p.get("blocks") or [] if b["id"] == bid), None) if bid else None
+        if Bk is not None and Bk.get("cell"):   # 표의 칸: 칸 너비(안쪽 여백만큼 뺀)까지 쓴다
+            right = max(right, Bk["cell"][2] - max(3.0, 0.35 * blines[0][0]["size"]))
         paras = _paragraphs(els, left, right)
         lines = [L for P in paras for L in P]
         first = lines[0][0]

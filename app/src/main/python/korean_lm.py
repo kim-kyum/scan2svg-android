@@ -42,11 +42,53 @@ def _pairs(s):
     return d
 
 
-CHO_SIM = _pairs("ㄱ-ㅋ ㄱ-ㄲ ㄷ-ㅌ ㄷ-ㄸ ㄷ-ㄹ ㄹ-ㅌ ㄴ-ㄷ ㅂ-ㅍ ㅂ-ㅃ ㅂ-ㅁ ㅁ-ㅇ ㅅ-ㅈ ㅈ-ㅊ ㅅ-ㅆ ㅈ-ㅉ ㅇ-ㅎ ㅊ-ㅎ ㄱ-ㄴ")
+CHO_SIM = _pairs("ㄱ-ㅋ ㄱ-ㄲ ㄷ-ㅌ ㄷ-ㄸ ㄷ-ㄹ ㄹ-ㅌ ㄴ-ㄷ ㅂ-ㅍ ㅂ-ㅃ ㅂ-ㅁ ㅁ-ㅇ ㅅ-ㅈ ㅈ-ㅊ ㅅ-ㅆ ㅈ-ㅉ ㅆ-ㅉ ㅇ-ㅎ ㅊ-ㅎ ㄱ-ㄴ")
 JUNG_SIM = _pairs("ㅏ-ㅑ ㅓ-ㅕ ㅗ-ㅛ ㅜ-ㅠ ㅐ-ㅒ ㅔ-ㅖ ㅐ-ㅔ ㅏ-ㅐ ㅓ-ㅔ ㅡ-ㅢ ㅣ-ㅢ ㅘ-ㅙ ㅝ-ㅞ ㅚ-ㅙ ㅗ-ㅚ ㅜ-ㅟ ㅡ-ㅜ ㅡ-ㅗ ㅑ-ㅒ ㅕ-ㅖ ㅏ-ㅣ ㅓ-ㅣ ㅚ-ㅢ ㅟ-ㅢ ㅙ-ㅞ")
 JONG_SIM = _pairs("∅-ㄴ ∅-ㄹ ∅-ㅇ ∅-ㄱ ∅-ㅁ ∅-ㅂ ∅-ㅅ ∅-ㄷ ㄴ-ㄹ ㄱ-ㄲ ㅅ-ㅆ ㅁ-ㅇ ㅂ-ㅁ ㄴ-ㄶ ㄹ-ㄺ ㄹ-ㄻ ㄹ-ㄼ ㅂ-ㅄ ㄷ-ㅌ "
                   "ㅈ-ㅊ ㅅ-ㅈ ㄱ-ㅋ ㅇ-ㅎ ㄴ-ㄵ ㄹ-ㅀ ㄴ-ㅁ ㄴ-ㅇ ㄹ-ㅁ")
 JONG_SIM = {("" if k == "∅" else k): {("" if v == "∅" else v) for v in vs} for k, vs in JONG_SIM.items()}
+
+
+def has_jong(ch):
+    p = split_syl(ch)
+    return bool(p and p[2])
+
+
+# 앞 낱말의 받침에 따라 꼴이 정해지는 조사: (받침 있을 때, 받침 없을 때)
+JOSA_PAIR = [("을", "를"), ("은", "는"), ("과", "와"), ("으로", "로"), ("이라고", "라고"), ("이라는", "라는"),
+             ("으로는", "로는"), ("으로도", "로도"), ("과는", "와는"), ("이나", "나"), ("이며", "며"), ("이랑", "랑")]
+_JOSA_OF = {}
+for _a, _b in JOSA_PAIR:
+    _JOSA_OF[_a] = (_a, _b, True)
+    _JOSA_OF[_b] = (_a, _b, False)
+
+
+def josa_ok(stem, j):
+    """조사가 앞 낱말의 받침과 맞는가(결과을·학교를 → 틀림). 받침 ㄹ 뒤의 '로'는 맞다(연필로)."""
+    k = _JOSA_OF.get(j)
+    if k is None or not stem:
+        return True
+    p = split_syl(stem[-1])
+    if not p:
+        return True
+    jong = p[2]
+    if k[0].startswith("으로"):
+        need_long = bool(jong) and jong != "ㄹ"
+    else:
+        need_long = bool(jong)
+    return k[2] == need_long
+
+
+def josa_fixed(w):
+    """받침과 안 맞는 조사를 맞는 꼴로 바꾼 낱말(없으면 None): 결과을 → 결과를"""
+    for j in sorted(_JOSA_OF, key=len, reverse=True):
+        if len(w) > len(j) and w.endswith(j):
+            stem = w[:-len(j)]
+            if split_syl(stem[-1]) and not josa_ok(stem, j):
+                a, b, _ = _JOSA_OF[j]
+                return stem + (b if j == a else a)
+            return None
+    return None
 
 
 def split_syl(ch):
@@ -81,6 +123,7 @@ class Lexicon:
         path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "ko_lex.txt.gz")
         self.freq, self.noun, self.stem, self.other = {}, set(), set(), set()
         self.big, self.uni = {}, {}
+        self._kcache = {}
         with gzip.open(path, "rt", encoding="utf-8") as f:
             for line in f:
                 if line.startswith("#"):
@@ -120,15 +163,33 @@ class Lexicon:
         return s in self.stem
 
     def known(self, w):
+        k = self._kcache.get(w)
+        if k is None:
+            k = self._known(w)
+            if len(self._kcache) > 200000:
+                self._kcache.clear()
+            self._kcache[w] = k
+        return k
+
+    def _known(self, w):
         if not w:
             return True
         if w in self.freq or w in self.noun or w in self.other:
             return True
+        # 체언 뒤 조사의 꼴이 받침과 안 맞으면(결과을, 학교은) 모르는 낱말로 본다 → 고칠 후보를 찾게
+        for j in sorted(_JOSA_OF, key=len, reverse=True):
+            if len(w) > len(j) and w.endswith(j):
+                s = w[:-len(j)]
+                if not josa_ok(s, j) and (s in self.noun or s in self.freq):
+                    return False
+                break
         if len(w) >= 2 and w[-1] in NOUN_SUF and w[:-1] in self.noun and len(w[:-1]) >= 1 + (w[-1] in "도점값"):
             return True
-        # 체언 + 조사
+        # 체언 + 조사(조사 꼴이 받침과 맞아야: 결과을 ✗)
         for j in JOSA:
             if len(w) > len(j) and w.endswith(j) and self._noun_like(w[:-len(j)]):
+                if not josa_ok(w[:-len(j)], j):
+                    continue
                 return True
         # 용언 줄기 + 어미 (받침 어미 ㄴ/ㄹ/ㅁ/ㅂ은 줄기 끝 음절에 붙는다)
         for e in EOMI:
@@ -185,6 +246,9 @@ class Lexicon:
     def candidates(self, w, extra=None, limit=40):
         """w(한글 어절)의 고친 꼴 후보: 닮은 음절 하나를 바꾼 것 가운데 아는 낱말. extra: 글자 자리별 OCR 대안 {i: [글자…]}"""
         out = []
+        jf = josa_fixed(w)
+        if jf and self.known(jf):
+            out.append((self.score(jf) + 1.0, jf, len(w) - 1))
         for i, ch in enumerate(w):
             alts = list(confusable(ch)) + list((extra or {}).get(i, []))
             for a in alts:
@@ -194,6 +258,32 @@ class Lexicon:
                 if self.known(c):
                     out.append((self.score(c), c, i))
         out.sort(reverse=True)
+        return out[:limit]
+
+
+    def count(self, w):
+        """낱말이 얼마나 흔한가: 어절 빈도, 없으면 '사전의 체언 + 받침에 맞는 조사'로 풀릴 때 그 체언 빈도의 1/3."""
+        c = self.freq.get(w, 0)
+        for j in JOSA:
+            if len(w) > len(j) and w.endswith(j):
+                s = w[:-len(j)]
+                if s in self.noun and josa_ok(s, j):
+                    c = max(c, self.freq.get(s, 0) // 3)
+        return c
+
+    def rivals(self, w, limit=6):
+        """아는 낱말 w와 자모 하나만 다른, 훨씬 흔한 아는 낱말들(대양 → 태양, 지기고 → 지키고): [(c, 흔한 정도 비)]"""
+        cw = self.count(w)
+        out = []
+        for i, ch in enumerate(w):
+            for a in confusable(ch):
+                c = w[:i] + a + w[i + 1:]
+                if c == w or not self.known(c):
+                    continue
+                cc = self.count(c)
+                if cc > 0:
+                    out.append((c, (cc + 1.0) / (cw + 1.0)))
+        out.sort(key=lambda t: -t[1])
         return out[:limit]
 
 

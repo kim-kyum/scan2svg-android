@@ -207,7 +207,11 @@ object Engine {
         }
     }
 
-    fun enqueue(ctx: Context, doc: Doc, page: Page, manual: Boolean = true) {
+    // 기다리는 변환 일. 일꾼은 차례가 올 때 이 줄의 맨 앞 것을 꺼내 한다 → front로 넣은 쪽이 다음 차례가 된다
+    private val order = java.util.ArrayDeque<() -> Unit>()
+
+    /** front: 대기 줄 맨 앞에(지금 변환 중인 쪽 바로 다음). 두 쪽 나누기로 생긴 쪽 등 사용자가 지금 보는 쪽 */
+    fun enqueue(ctx: Context, doc: Doc, page: Page, manual: Boolean = true, front: Boolean = false) {
         val key = doc.id + "/" + page.id
         synchronized(queued) { if (!queued.add(key)) return }
         page.status = Page.STATUS_QUEUED
@@ -217,9 +221,9 @@ object Engine {
         notify(doc, page)
         val app = ctx.applicationContext
         ConvertService.sync(app)   // 다른 앱으로 가도 변환이 이어지게(알림의 '변환 중')
-        worker.execute {
+        val job: () -> Unit = job@{
             try {
-                if (Store.get(app, doc.id)?.page(page.id) == null) return@execute  // 그 사이 지워짐
+                if (Store.get(app, doc.id)?.page(page.id) == null) return@job  // 그 사이 지워짐
                 page.status = Page.STATUS_RUNNING
                 page.message = "변환 시작"
                 page.tries += 1
@@ -246,7 +250,7 @@ object Engine {
                     page.message = "스캔 준비됨 — 재구성 중(그동안 스캔 보기에서 필기할 수 있습니다)"
                     Store.save(doc)
                     notify(doc, page)
-                }, noRectify = page.kind == Page.KIND_PDF)
+                }, noRectify = page.kind == Page.KIND_PDF || page.flat)
                 File(page.dir(doc), "log.txt").writeText(r.toString(1))
                 if (r.optBoolean("ok") && page.svg(doc).exists()) {
                     val st = r.optJSONObject("stats") ?: JSONObject()
@@ -280,6 +284,8 @@ object Engine {
                 main.post { ConvertService.sync(app) }
             }
         }
+        synchronized(order) { if (front) order.addFirst(job) else order.addLast(job) }
+        worker.execute { synchronized(order) { order.pollFirst() }?.invoke() }
     }
 
     /** 백그라운드에서 일을 하고 결과를 메인 스레드로 돌려준다(내보내기 등). 변환과 같은 줄에 서지 않도록 따로 돈다. */

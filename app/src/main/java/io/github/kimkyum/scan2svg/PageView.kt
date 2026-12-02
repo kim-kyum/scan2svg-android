@@ -70,7 +70,11 @@ class PageView(ctx: Context) : View(ctx) {
     // 원래 자리는 종이색으로 비운다 → 놓기 전에 무엇이 어떻게 움직이는지 바로 보인다. 놓은 뒤에는 엔진이 새 쪽을 그릴 때까지 그대로 둔다.
     // 끌기를 시작할 때 그 자리의 '지금 보이는 그림'을 한 장 떠 두고(ghostBmp) 그것을 옮겨 그린다. 쪽 그림(base)이 끄는 도중에
     // 새로 와도(앞 옮기기의 저장이 끝남) 떠 둔 그림은 그대로라 글이 사라지지 않는다. 원래 자리들(covers)은 종이색으로 덮는다.
-    private val covers = mutableListOf<RectF>()   // 덮을 자리(쪽 좌표)
+    // 1035부터: Editor가 '고른 요소의 픽셀만' 칠한 그림(maskProvider)을 주면 그 픽셀만 떠서 옮기고 그 픽셀만 비운다
+    // (파란 상자 안에 걸친 다른 요소는 제자리에 그대로 보인다). 없으면 예전처럼 상자째.
+    private class Cover(val r: RectF, val mask: Bitmap?)
+    private val covers = mutableListOf<Cover>()   // 덮을 자리(쪽 좌표)
+    var maskProvider: (() -> Pair<Bitmap, RectF>?)? = null
     private var ghostBmp: Bitmap? = null
     private val ghostSrc = RectF()                // 떠 둔 자리(쪽 좌표)
     private val ghostD = FloatArray(2)            // 옮긴 거리(쪽 좌표)
@@ -107,8 +111,9 @@ class PageView(ctx: Context) : View(ctx) {
     }
 
     /** 지금 화면의 쪽 그림 중 r(쪽 좌표) 부분을 떠 온다. 화면 밖은 잘라 내고, 실제로 뜬 쪽 좌표 자리를 out에 */
-    private fun snapshot(r: RectF, out: RectF): Bitmap? {
-        val sr = RectF(r); m.mapRect(sr)
+    private fun snapshot(r: RectF, out: RectF, mask: Bitmap? = null): Bitmap? {
+        val full = RectF(r); m.mapRect(full)
+        val sr = RectF(full)
         if (!sr.intersect(0f, 0f, width.toFloat(), height.toFloat())) return null
         val w = sr.width().toInt(); val h = sr.height().toInt()
         if (w < 2 || h < 2) return null
@@ -117,6 +122,10 @@ class PageView(ctx: Context) : View(ctx) {
             val c = Canvas(bmp)
             c.translate(-sr.left, -sr.top)
             drawPageContent(c)
+            if (mask != null) {   // 고른 요소의 픽셀만 남긴다
+                val p = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) }
+                c.drawBitmap(mask, null, full, p)
+            }
             out.set(sr.left, sr.top, sr.left + w, sr.top + h); inv.mapRect(out)
             bmp
         } catch (e: Throwable) { null }
@@ -205,6 +214,7 @@ class PageView(ctx: Context) : View(ctx) {
     private var lastStylus = 0L
 
     private val paperPaint = Paint().apply { color = Color.WHITE }
+    private val coverPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { color = Color.WHITE }   // ALPHA_8 그림을 종이색으로
     private val shadowPaint = Paint().apply { color = 0x33000000 }
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val lassoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -557,13 +567,15 @@ class PageView(ctx: Context) : View(ctx) {
                     // 손잡이를 눌렀을 때만 끌기(고른 것 안을 눌러도 옮겨지지 않는다)
                     // 앞 옮기기가 아직 저장 중이면 고른 표시는 markOffset만큼 옮겨진 채다 → 거기서 이어서 끈다
                     dragBase[0] = markOffset[0]; dragBase[1] = markOffset[1]
-                    val r = RectF(marks[0]).also { u -> for (q in marks) u.union(q); u.inset(-3f, -3f) }
+                    val mk = try { maskProvider?.invoke() } catch (_: Throwable) { null }
+                    val r = mk?.second?.let { RectF(it) } ?: RectF(marks[0]).also { u -> for (q in marks) u.union(q); u.inset(-3f, -3f) }
                     r.offset(markOffset[0], markOffset[1])
                     prevCovers = covers.size; prevBmp = ghostBmp; prevSrc.set(ghostSrc); prevD[0] = ghostD[0]; prevD[1] = ghostD[1]
                     val src = RectF()
-                    val snap = snapshot(r, src)   // 앞 옮기기의 떠 둔 그림까지 포함해 지금 보이는 그대로
+                    val snap = snapshot(r, src, mk?.first)   // 앞 옮기기의 떠 둔 그림까지 포함해 지금 보이는 그대로
                     if (snap != null) {
-                        covers.add(RectF(src)); ghostBmp = snap; ghostSrc.set(src)
+                        covers.add(if (mk != null) Cover(RectF(r), mk.first) else Cover(RectF(src), null))
+                        ghostBmp = snap; ghostSrc.set(src)
                     }
                     ghostD[0] = 0f; ghostD[1] = 0f
                     ghostHold = false; ghostWaitRender = false; reloadedDuringDrag = false
@@ -957,7 +969,11 @@ class PageView(ctx: Context) : View(ctx) {
         }
         if (mode == Mode.PHOTO || (covers.isEmpty() && ghostBmp == null)) return
         c.save(); c.clipRect(vr)
-        for (r0 in covers) { val r = RectF(r0); m.mapRect(r); c.drawRect(r, paperPaint) }   // 원래 자리들을 비우고
+        for (cv in covers) {   // 원래 자리들을 비우고(고른 요소의 픽셀만, 또는 상자째)
+            val r = RectF(cv.r); m.mapRect(r)
+            val mk = cv.mask
+            if (mk != null && !mk.isRecycled) c.drawBitmap(mk, null, r, coverPaint) else c.drawRect(r, paperPaint)
+        }
         ghostBmp?.let { g ->
             if (!g.isRecycled) {
                 val d = RectF(ghostSrc); d.offset(ghostD[0], ghostD[1]); m.mapRect(d)   // 떠 둔 그림을 옮긴 곳에

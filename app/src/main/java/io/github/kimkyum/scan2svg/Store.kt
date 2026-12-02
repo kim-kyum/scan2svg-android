@@ -36,6 +36,7 @@ class Page(
     var pdfIndex: Int = 0,
     var spread: Double = 0.0,             // 펼친 책 두 쪽으로 보이면 나눌 자리(스캔 가로 비율 0..1), 아니면 0
     var spreadAsked: Boolean = false,     // 나눌지 이미 물었다
+    var flat: Boolean = false,            // 이미 편 그림(두 쪽 나누기로 생긴 반쪽): 다시 종이를 찾아 펴지 않는다(안쪽 상자를 종이로 잡아 바깥이 잘리던 것)
 ) {
     /** 변환하지 않고 그대로 쓰는 쪽(불러온 PDF, 빈 노트) */
     val isSheet get() = kind != KIND_PHOTO
@@ -58,7 +59,7 @@ class Page(
         .put("id", id).put("status", status).put("bg", bg).put("message", message)
         .put("w", widthPx).put("h", heightPx).put("sec", seconds).put("lines", textLines).put("tries", tries).put("scan", scanReady)
         .put("kind", kind).put("paper", paper).put("pdf", pdfName).put("pi", pdfIndex)
-        .put("spread", spread).put("spreadAsked", spreadAsked)
+        .put("spread", spread).put("spreadAsked", spreadAsked).put("flat", flat)
 
     companion object {
         const val STATUS_QUEUED = "queued"
@@ -76,7 +77,7 @@ class Page(
             o.getString("id"), o.optString("status", STATUS_QUEUED), o.optString("bg", BG_VECTOR),
             o.optString("message"), o.optInt("w"), o.optInt("h"), o.optDouble("sec", 0.0), o.optInt("lines"), o.optInt("tries"), o.optBoolean("scan"),
             o.optString("kind", KIND_PHOTO), o.optString("paper"), o.optString("pdf"), o.optInt("pi"),
-            o.optDouble("spread", 0.0), o.optBoolean("spreadAsked"),
+            o.optDouble("spread", 0.0), o.optBoolean("spreadAsked"), o.optBoolean("flat"),
         )
     }
 }

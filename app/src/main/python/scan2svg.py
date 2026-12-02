@@ -2706,7 +2706,7 @@ def readable(text):
             ws = [w for _, _, w in korean_lm.words_of(t) if len(w) >= 2]
         except Exception:
             return True
-        if ws and sum(L.known(w) for w in ws) < 0.6 * len(ws):
+        if ws and sum(L.known(w) for w in ws) < 0.5 * len(ws):
             return False
         # 한글 줄 속 로마자는 수식 기호(A, AUB 같은 대문자 몇 자)만 받는다: 'Seb', 'aca'처럼 읽힌 건 대개 손글씨다
         return all(c.isupper() and len(c) <= 4 for c in re.findall(r"[A-Za-z]{2,}", t))
@@ -3330,6 +3330,11 @@ def context_fix(fits, stats, low_res=False):
     t0 = time.time()
     tol = 0.008 if low_res else 0.004
     n_fix = n_unk = 0
+    from collections import Counter
+    # 띄어쓰기부터(대양혹 점의 → 대양 혹점의): 낱말 경계가 바로 서야 아래 낱말 고치기가 제 낱말을 본다
+    n_lat0, n_sp0 = _latin_and_spacing_fix(fits, L, tol)
+    # 문서 안에서 여러 번 나온 낱말(같은 낱말이 다른 줄에서는 바르게 읽혔을 수 있다)
+    doc = Counter(w for f in fits if getattr(f, "result", None) is not None for _, _, w in korean_lm.words_of(f.text))
     for f in fits:
         r = getattr(f, "result", None)
         f.ctx = []
@@ -3338,7 +3343,8 @@ def context_fix(fits, stats, low_res=False):
         for a, b, w in korean_lm.words_of(f.text):
             if len(w) < 2 or L.known(w):
                 continue
-            cands = L.candidates(w)[:10]
+            # 문서의 다른 곳에 나온 후보를 앞으로
+            cands = sorted(L.candidates(w), key=lambda t: -(t[0] + 2.0 * min(3, doc.get(t[1], 0))))[:10]
             best, tried = None, []
             text0 = f.text
             for lm, c, i in cands:
@@ -3360,12 +3366,61 @@ def context_fix(fits, stats, low_res=False):
                 f.set_words(text0.split(" "))
                 f.ctx.append((a, b, w, None, [c for _, c in sorted(tried, reverse=True)[:3]]))
                 n_unk += 1
+    n_fix += _rival_fix(fits, L, tol, doc)
     n_lat, n_sp = _latin_and_spacing_fix(fits, L, tol)
+    n_lat, n_sp = n_lat + n_lat0, n_sp + n_sp0
     stats["context_fixed"], stats["context_unknown"] = n_fix, n_unk
     stats["context_latin"], stats["context_spacing"] = n_lat, n_sp
     stats["context_sec"] = round(time.time() - t0, 2)
     if n_fix or n_unk or n_lat or n_sp:
         log(f"    문맥 검사: 낱말 {n_fix}개 고침, 확인이 필요한 낱말 {n_unk}개, 로마자 {n_lat}개, 띄어쓰기 {n_sp}곳 ({stats['context_sec']}s)")
+
+
+def _rival_fix(fits, L, tol, doc):
+    """사전에 있는 낱말이라도 잘못 읽었을 수 있다(태양→대양, 안전→안선, 변화→면화, 지키고→지기고).
+    자모 하나만 다른 '훨씬 흔한 낱말'이나 '문서의 다른 곳에 더 많이 나온 낱말'을 같은 글꼴로 그려 원본 잉크와 겹쳐 보고,
+    잉크가 더 잘 맞으면(문서에 더 많이 나온 쪽이면 거의 같아도) 바꾼다. 바꾼 것은 f.ctx에 남아 앱에서 되돌릴 수 있다."""
+    import korean_lm
+    n = 0
+    for f in fits:
+        r = getattr(f, "result", None)
+        if r is None or not any(_is_hangul(c) for c in f.text):
+            continue
+        for a, b, w in korean_lm.words_of(f.text):
+            if len(w) < 2 or not L.known(w) or any(x[0] == a for x in f.ctx):
+                continue
+            dw = doc.get(w, 0)
+            cands = []
+            for c, ratio in L.rivals(w):
+                dc = doc.get(c, 0)
+                if ratio >= 2 or dc > dw:
+                    cands.append((min(dc, 3), ratio, c))
+            if not cands:
+                continue
+            cands.sort(reverse=True)
+            text0, best, tried = f.text, None, []
+            for dc, ratio, c in cands[:3]:
+                t2 = text0[:a] + c + text0[b:]
+                f.set_words(t2.split(" "))
+                rr = f.refit(r["face"], r["s"], r["d"])
+                if rr is None:
+                    continue
+                dv = rr["score"] - r["score"]
+                tried.append((round(dv, 4), c))
+                support = doc.get(c, 0) > dw
+                ok = dv > 0.0015 or (support and dv >= -tol) or (ratio >= 50 and dv >= -0.001)
+                if ok and (best is None or dv > best[0]):
+                    best = (dv, c, rr, t2)
+            if best is not None:
+                f.set_words(best[3].split(" "))
+                f.result = r = best[2]
+                f.ctx.append((a, b, w, best[1], [c for _, c in sorted(tried, reverse=True)[:3]] + [w]))
+                doc[best[1]] += 1
+                doc[w] -= 1
+                n += 1
+            else:
+                f.set_words(text0.split(" "))
+    return n
 
 
 _AMBIG_CASE = set("COSUVWXZ")      # 대문자·소문자 모양이 같아 OCR이 자주 헷갈리는 글자
@@ -3460,11 +3515,13 @@ def _latin_and_spacing_fix(fits, L, tol):
             tok = toks[i]
             core = re.sub(r"[^가-힣]", "", tok)
             done = False
-            # 붙은 낱말 나누기: 사전이 모르는 4글자 이상 한글 덩어리를, 둘 다 아는 낱말인 곳에서 나눠 본다
-            if len(core) >= 4 and core == tok and not L.known(tok):
+            # 붙은 낱말 나누기: 사전이 모르는 4글자 이상 한글 덩어리를, 둘 다 아는 낱말인 곳에서 나눠 본다(끝의 . , 는 떼고 본다)
+            tail = tok[len(tok.rstrip(".,")):]
+            body = tok[:len(tok) - len(tail)] if tail else tok
+            if len(core) >= 4 and core == body and not L.known(body):
                 cands = []
-                for k in range(2, len(tok) - 1):
-                    l_, r_ = tok[:k], tok[k:]
+                for k in range(2, len(body) - 1):
+                    l_, r_ = body[:k], body[k:]
                     if L.known(l_) and L.known(r_):
                         cands.append((L.score(l_) + L.score(r_), k))
                 for _, k in sorted(cands, reverse=True)[:4]:
@@ -3478,6 +3535,24 @@ def _latin_and_spacing_fix(fits, L, tol):
                         n_sp += 1
                         done = True
                         break
+            # 띄어쓰기 자리가 한 글자 밀린 것(대양혹 점의 → 대양 혹점의, 흑점외면 화를 → 흑점외 면화를): 경계를 한 글자 옮기면
+            # 모르는 낱말이 없어지고 두 쪽 다 아는 낱말일 때(뒤의 낱말 고치기가 이어서 태양·흑점의·변화를로 고친다)
+            if not done and i + 1 < len(toks):
+                nxt = toks[i + 1]
+                ntail = nxt[len(nxt.rstrip(".,")):]
+                nb = nxt[:len(nxt) - len(ntail)] if ntail else nxt
+                if re.fullmatch(r"[가-힣]{2,}", tok) and re.fullmatch(r"[가-힣]{2,}", nb) and not (L.known(tok) and L.known(nb)):
+                    for l_, r_ in ((tok[:-1], tok[-1] + nb), (tok + nb[0], nb[1:])):
+                        if len(l_) >= 1 and len(r_) >= 2 and L.known(l_) and L.known(r_):
+                            t2 = " ".join(toks[:i] + [l_, r_ + ntail] + toks[i + 2:])
+                            if try_text(t2, 0.006):
+                                a = len(" ".join(toks[:i])) + (1 if i else 0)
+                                f.ctx.append((a, a + len(tok) + 1 + len(nxt), tok + " " + nxt, l_ + " " + r_ + ntail, []))
+                                toks[i:i + 2] = [l_, r_ + ntail]
+                                f.text = t2
+                                n_sp += 1
+                                done = True
+                                break
             # 잘못 나뉜 낱말 붙이기: 이웃한 두 한글 덩어리 가운데 하나라도 모르는 낱말이고, 붙이면 아는 낱말일 때
             if not done and i + 1 < len(toks):
                 nxt = toks[i + 1]
@@ -3699,6 +3774,103 @@ def regularize_layout(texts, u, stats):
     stats.update(indent_levels=levels, indent_snapped=n_ind, pitch_snapped=n_pitch, size_snapped=n_size)
 
 
+def find_tables(rules, u):
+    """표 찾기(1035, 사용자: "표는 진짜 표로 인식해서 안에 글상자를"): 선 찾기에서 나온 곧은 가로·세로 선(테두리 상자의 네 변 포함)이
+    서로 이어져 격자(가로 경계 3개 이상 × 세로 경계 3개 이상)를 이루는 곳.
+    칸은 격자의 한 칸, 사이 선이 없는 이웃 칸은 합친다(가로·세로 병합). 돌려주는 값:
+    [dict(bbox, rows=[y…], cols=[x…], cells=[[x0,y0,x1,y1]…], parts={rules 번호…})]"""
+    tol = max(3.0, 4.0 * u)
+    hs, vs = [], []   # 가로: (x0, x1, y, k) / 세로: (y0, y1, x, k)
+    for k, e in enumerate(rules):   # 옅은 괘선(shape가 아닌 선)도 표의 선일 수 있다 — 모눈 종이는 아래에서 글자 든 칸 수로 거른다
+        if e["type"] == "line":
+            if abs(e["y1"] - e["y2"]) < 1.5:
+                hs.append((min(e["x1"], e["x2"]), max(e["x1"], e["x2"]), 0.5 * (e["y1"] + e["y2"]), k))
+            elif abs(e["x1"] - e["x2"]) < 1.5:
+                vs.append((min(e["y1"], e["y2"]), max(e["y1"], e["y2"]), 0.5 * (e["x1"] + e["x2"]), k))
+        elif e["type"] == "rect" and not e.get("rx") and (e.get("stroke") is not None or min(e["w"], e["h"]) < 2 * tol):
+            x, y, w, h = e["x"], e["y"], e["w"], e["h"]
+            if min(w, h) < 2 * tol:   # 아주 얇은 '상자'는 선 하나
+                if w >= h:
+                    hs.append((x, x + w, y + h / 2, k))
+                else:
+                    vs.append((y, y + h, x + w / 2, k))
+            else:
+                hs += [(x, x + w, y, k), (x, x + w, y + h, k)]
+                vs += [(y, y + h, x, k), (y, y + h, x + w, k)]
+    if len(hs) < 3 or len(vs) < 3:
+        return []
+    n = len(hs) + len(vs)
+    par = list(range(n))
+
+    def root(i):
+        while par[i] != i:
+            par[i] = par[par[i]]
+            i = par[i]
+        return i
+    for i, (x0, x1, y, _) in enumerate(hs):
+        for j, (y0, y1, x, _) in enumerate(vs):
+            if x0 - tol <= x <= x1 + tol and y0 - tol <= y <= y1 + tol:
+                par[root(i)] = root(len(hs) + j)
+    comps = defaultdict(list)
+    for i in range(n):
+        comps[root(i)].append(i)
+
+    def clus(vals):
+        out = []
+        for v in sorted(vals):
+            if out and v - out[-1][-1] <= tol:
+                out[-1].append(v)
+            else:
+                out.append([v])
+        return [float(np.mean(c)) for c in out]
+    tables = []
+    for idx in comps.values():
+        H_ = [hs[i] for i in idx if i < len(hs)]
+        V_ = [vs[i - len(hs)] for i in idx if i >= len(hs)]
+        ys, xs = clus([h[2] for h in H_]), clus([v[2] for v in V_])
+        if len(ys) < 3 or len(xs) < 3:
+            continue
+        W_, Ht = xs[-1] - xs[0], ys[-1] - ys[0]
+        if W_ < 20 * u or Ht < 10 * u:
+            continue
+        # 세로 경계 x를 (ya..yb) 가운데에서 덮는 세로선이 있나 / 가로 경계 y를 (xa..xb) 가운데에서 덮는 가로선이 있나
+        def vsep(x, ya, yb):
+            m = 0.5 * (ya + yb)
+            return any(abs(v[2] - x) <= tol and v[0] - tol <= m <= v[1] + tol for v in V_)
+
+        def hsep(y, xa, xb):
+            m = 0.5 * (xa + xb)
+            return any(abs(h[2] - y) <= tol and h[0] - tol <= m <= h[1] + tol for h in H_)
+        R, C = len(ys) - 1, len(xs) - 1
+        cp = list(range(R * C))
+
+        def croot(i):
+            while cp[i] != i:
+                cp[i] = cp[cp[i]]
+                i = cp[i]
+            return i
+        for r in range(R):
+            for c in range(C):
+                if c + 1 < C and not vsep(xs[c + 1], ys[r], ys[r + 1]):
+                    cp[croot(r * C + c)] = croot(r * C + c + 1)
+                if r + 1 < R and not hsep(ys[r + 1], xs[c], xs[c + 1]):
+                    cp[croot(r * C + c)] = croot((r + 1) * C + c)
+        cells = defaultdict(list)
+        for i in range(R * C):
+            cells[croot(i)].append(i)
+        rects = []
+        for g in cells.values():
+            rr = [i // C for i in g]
+            cc = [i % C for i in g]
+            rects.append([xs[min(cc)], ys[min(rr)], xs[max(cc) + 1], ys[max(rr) + 1]])
+        if len(rects) < 4 or len(rects) > 400:   # 칸이 셋 이하(테두리 상자 + 선 하나 등)나 너무 많으면(모눈) 표로 보지 않는다
+            continue
+        rects.sort(key=lambda b: (b[1], b[0]))
+        parts = {h[3] for h in H_} | {v[3] for v in V_}
+        tables.append(dict(bbox=[xs[0], ys[0], xs[-1], ys[-1]], rows=ys, cols=xs, cells=rects, parts=parts))
+    return tables
+
+
 def find_blocks(boxes, rects, hlines):
     """글자 줄들을 '글상자'로 묶는다(워드 문서의 문단·글상자처럼).
     boxes: 줄 상자 [(x0, y0, x1, y1)], rects: 테두리 상자 [(x0, y0, x1, y1)], hlines: 가로선 [(x0, y, x1)]
@@ -3810,13 +3982,26 @@ def unify_blocks(blocks, fits, texts, stats):
                             n_size += 1
         cols = np.array([to_lab(np.asarray(el["bgr"], np.uint8)[None, None])[0, 0] for el in els], np.float32)
         wts = np.float32([len(el["text"]) for el in els])
-        c0 = (cols * wts[:, None]).sum(0) / wts.sum()
-        if np.linalg.norm(cols - c0, axis=1).max() < 20:
-            c = snap_color(c0, True)
-            for el in els:
-                if not np.array_equal(np.asarray(el["bgr"]), np.asarray(c)):
-                    el["bgr"] = c
-                    n_col += 1
+        # 무채색 잉크끼리의 밝기 차이는 대부분 재는 오차다(획 굵기·흐림에 따라 같은 검정이 회색으로 재진다) → 밝기 차이는 반만 친다.
+        # 글상자에서 글자 수로 가장 많이 쓰인 색을 고르고, 그 색과 가까운 줄은 모두 그 색으로(한 문단 안에서 회색·검정 줄이 섞이던 것)
+        neu = np.hypot(cols[:, 1], cols[:, 2]) < np.where(cols[:, 0] < 50, 22, 14)
+
+        def cdist(i, j):
+            if neu[i] and neu[j]:
+                return 0.5 * abs(float(cols[i, 0] - cols[j, 0]))
+            return float(np.linalg.norm(cols[i] - cols[j]))
+        n_ = len(els)
+        sup = [sum(wts[j] for j in range(n_) if cdist(i, j) < 12) for i in range(n_)]
+        k0 = int(np.argmax(sup))
+        grp = [j for j in range(n_) if cdist(k0, j) < 12]
+        c0 = (cols[grp] * wts[grp, None]).sum(0) / wts[grp].sum()
+        c = snap_color(c0, True)
+        if neu[k0] and not np.asarray(els[k0]["bgr"]).any():
+            c = np.array([0, 0, 0], np.uint8)   # 본문이 이미 검정으로 맞춰졌다
+        for j, el in enumerate(els):
+            if cdist(k0, j) < 30 and not np.array_equal(np.asarray(el["bgr"]), np.asarray(c)):
+                el["bgr"] = c
+                n_col += 1
     stats.update(blocks=len(blocks), block_font_unified=n_font, block_size_unified=n_size, block_color_unified=n_col)
 
 
@@ -4437,8 +4622,12 @@ def place_formulas(flat, labels, u, stats):
         ix0, ix1, iy0, iy1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
         tried += 1
         # 한글이 읽히는 상자는 수식이 아니다(표 안의 '화요일' 같은 짧은 낱말을 수식으로 잘못 찾는 일이 있다)
+        # 1035: 넉넉히 잡은 둘레(X0..X1)가 아니라 찾은 상자 자체만 읽어 본다 — 한글 문장 속 수식(… 일 때 f(x) = x² …)은
+        # 둘레에 옆 한글이 들어와 늘 '한글'로 버려졌다
         try:
-            g_ = cv2.cvtColor(flat[Y0:Y1, X0:X1], cv2.COLOR_BGR2GRAY)
+            tb0, tb1 = max(0, int(x1) - 2), min(W, int(math.ceil(x2)) + 2)
+            g_ = cv2.cvtColor(flat[max(0, int(y1) - 2):min(H, int(math.ceil(y2)) + 2), tb0:tb1], cv2.COLOR_BGR2GRAY)
+            g_ = cv2.copyMakeBorder(g_, 8, 8, 8, 8, cv2.BORDER_CONSTANT, value=int(np.percentile(g_, 90)))
             ws_, _ = _ocr(g_, True, "kor+eng")
             if any(_is_hangul(ch) for w_ in ws_ for ch in w_["text"]):
                 stats.setdefault("math", []).append(dict(latex="(한글)", det=round(sc, 3), box=[X0, Y0, X1, Y1], accepted=False))
@@ -5735,13 +5924,24 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
             doc_faces[r["face"]] += len(f.text)
     doc_faces = [fc for fc, _ in sorted(doc_faces.items(), key=lambda kv: -kv[1])[:3]]
     texts, review, text_report = [], [], []
+    # 표의 칸(아래 글상자 묶기에서도 쓴다): 칸 안의 짧은 글(A, 17, 원소)은 우연히 맞을 걱정이 적다 → 글자로 바꾸는 기준을 낮춘다
+    tables_pre = find_tables(rules, u)
+    cells_pre = [c_ for T_ in tables_pre for c_ in T_["cells"]]
+
+    def in_cell(f):
+        cx_, cy_ = f.x0 + f.W / 2, f.y0 + f.H / 2
+        return any(c_[0] <= cx_ <= c_[2] and c_[1] <= cy_ <= c_[3] and f.W <= c_[2] - c_[0] + 4 for c_ in cells_pre)
     for f in fits:
         r = f.result
         n_ch = len(f.text.replace(" ", ""))
+        cell = bool(cells_pre) and in_cell(f)
         # 글자 수가 적을수록 우연히 맞기 쉽다(주황 삼각형이 굵은 'A'와 꽤 닮았다) → 기준을 높인다
-        ok = r is not None and r["score"] >= (min_text_score if n_ch >= 4 else 0.88 if n_ch == 3 else 0.93)
+        ok = r is not None and r["score"] >= (min_text_score if n_ch >= 4 or cell else 0.88 if n_ch == 3 else 0.93)
         fallback = False
-        if not ok and FALLBACK_FONT and n_ch >= 2 and f.conf >= 60 and readable(f.text):
+        # 1035(사용자: "글을 인식했는데도 변환 안 한다, 바로 변환해"): OCR 확신 60 → 45, 아래 겹침 기준 0.55 → 0.5로 낮춰
+        # 읽은 줄은 되도록 글자로 바꾼다(문맥 검사가 더 많은 오독을 잡게 됐다). 표 칸 안은 한 글자도
+        if not ok and FALLBACK_FONT and (n_ch >= 2 or cell and n_ch >= 1 and f.text.strip().isalnum()) \
+                and f.conf >= (30 if cell else 45) and (readable(f.text) or cell and len(f.text.strip()) <= 6):
             # 맞는 글꼴이 없을 때: 원래 모양 대신 기본 글꼴로 글자를 만든다(위치·크기는 원본에 맞춘다).
             # 굵기는 보통·굵게 둘 다 그려 보고 잉크와 더 잘 맞는 쪽(엉뚱한 줄에 아주 굵은 글꼴이 붙지 않게)
             best = None
@@ -5781,7 +5981,7 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
                     if rr is not None and (best is None or adj(rr) > adj(best)):
                         best, best_text = rr, vt
             f.set_words((best_text if best is not None else text0).split(" "))
-            if best is not None and best["score"] >= 0.55:
+            if best is not None and best["score"] >= 0.5:
                 r, f.result, ok, fallback = best, best, True, True
         f._rep = len(text_report)
         text_report.append(dict(text=f.text, ocr_conf=round(f.conf), accepted=bool(ok),
@@ -5883,8 +6083,27 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
         r_["_fk"] = k_
     hls = [(min(r_["x1"], r_["x2"]), r_["y1"], max(r_["x1"], r_["x2"])) for r_ in rules
            if r_["type"] == "line" and abs(r_["y1"] - r_["y2"]) < 1]
-    blocks = find_blocks([(f.x0, f.y0, f.x0 + f.W, f.y0 + f.H) for f in fits_all],
-                         [(r_["x"], r_["y"], r_["x"] + r_["w"], r_["y"] + r_["h"]) for r_ in frames], hls)
+    # 표: 격자를 이루는 선들 → 표 하나(선들은 한 묶음), 칸마다 글상자(칸 안의 줄끼리만 묶인다)
+    line_boxes = [(f.x0, f.y0, f.x0 + f.W, f.y0 + f.H) for f in fits_all]
+    tables = []
+    for T_ in tables_pre:
+        n_in = 0
+        for c_ in T_["cells"]:
+            if any(c_[0] - 2 <= 0.5 * (b[0] + b[2]) <= c_[2] + 2 and c_[1] - 2 <= 0.5 * (b[1] + b[3]) <= c_[3] + 2 for b in line_boxes):
+                n_in += 1
+        if n_in >= 2:   # 글자가 든 칸이 둘 이상(빈 모눈·장식 격자는 표가 아니다)
+            tables.append(T_)
+    cell_frames = [(ti, c_) for ti, T_ in enumerate(tables) for c_ in T_["cells"]]
+    stats["tables"] = len(tables)
+    if tables:
+        log(f"    표 {len(tables)}개(칸 {len(cell_frames)}개)")
+    blocks = find_blocks(line_boxes,
+                         [(r_["x"], r_["y"], r_["x"] + r_["w"], r_["y"] + r_["h"]) for r_ in frames]
+                         + [tuple(c_) for _, c_ in cell_frames], hls)
+    for B in blocks:   # 칸에 든 글상자: 테두리 = 그 표(앱에서 표를 고르면 칸의 글까지 함께), 칸 자리도 적어 둔다(고칠 때 줄 너비)
+        if B["frame"] is not None and B["frame"] >= len(frames):
+            ti, c_ = cell_frames[B["frame"] - len(frames)]
+            B["frame"], B["table"], B["cell"] = None, ti, [float(v) for v in c_]
     for bi, B in enumerate(blocks):
         for j in B["lines"]:
             fits_all[j].blk = bi
@@ -6067,10 +6286,22 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
         for g in grp:
             hand.append(dict(type="group", items=[e for it in g["its"] for e in it[3]], box=[int(v) for v in g["box"]]))
     # 선 찾기에서 나온 상자·진한 선은 '도형' 층으로(옅은 선·모눈 층에는 옅은 선만)
-    shapes = [{k_: v_ for k_, v_ in e.items() if k_ not in ("rule", "shape")} for e in rules if e.get("shape")] + shapes
-    rules = [e for e in rules if not e.get("shape")]
+    # 표의 선들(진한 선·옅은 괘선 모두)은 표 하나의 묶음으로 뺀다
+    tbl_items = defaultdict(list)
+    for ti, T_ in enumerate(tables):
+        for k_ in T_["parts"]:
+            rules[k_]["_tbl"] = ti
+    for e in rules:
+        if "_tbl" in e:
+            tbl_items[e["_tbl"]].append({k_: v_ for k_, v_ in e.items() if k_ not in ("rule", "shape", "_tbl", "_fk")})
+    shapes = [{k_: v_ for k_, v_ in e.items() if k_ not in ("rule", "shape")} for e in rules
+              if e.get("shape") and "_tbl" not in e] + shapes
+    rules = [e for e in rules if not e.get("shape") and "_tbl" not in e]
     shapes = merge_dashes(shapes)
     shapes.sort(key=lambda e: -e_light(e) if e_light(e) < 254 else 1)
+    for ti, its in sorted(tbl_items.items()):
+        T_ = tables[ti]
+        shapes.append(dict(type="group", items=its, _table=ti, table=dict(rows=T_["rows"], cols=T_["cols"], cells=T_["cells"])))
     images = []
     for i, (x, y, w, h) in enumerate(photos, 1):
         images.append(dict(type="image", id=f"photo-{i}", x=x, y=y, bgr=flat[y:y + h, x:x + w].copy(),
@@ -6092,11 +6323,14 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
     import edit as _edit
     _edit.assign_ids(layers)
     fk2id = {e["_fk"]: e["id"] for e in shapes if "_fk" in e}
+    tb2id = {e["_table"]: e["id"] for e in shapes if "_table" in e}
     mem = defaultdict(list)
     for e in texts + unread:
         if e.get("blk") is not None:
             mem[e["blk"]].append(e["id"])
-    blocks_out = [dict(id=f"b{bi + 1}", members=mem[bi], frame=fk2id.get(B["frame"]))
+    blocks_out = [dict(id=f"b{bi + 1}", members=mem[bi],
+                       frame=tb2id.get(B["table"]) if B.get("table") is not None else fk2id.get(B["frame"]),
+                       cell=B.get("cell"))
                   for bi, B in enumerate(blocks) if mem[bi]]
     stats["blocks"] = len(blocks_out)
     write_svg(out_svg, W, H, page_mm, layers, flat if embed_reference else None, review)
@@ -6129,7 +6363,7 @@ def process(src, out_svg, lang="kor+eng", font_dirs=None, max_side=2400, do_rect
         cv2.imwrite(os.path.join(debug_dir, "2_labels_after_text_removal.png"), vis)
         if ocr_sheet is not None:
             cv2.imwrite(os.path.join(debug_dir, "3_ocr_input.png"), ocr_sheet)
-    log(f"[6] {out_svg} 저장 — 평균 차이 {stats['mean_abs_diff']}/255, 크게 다른 픽셀 {stats['pixels_off']}% (총 {stats['total_sec']}s)")
+    log(f"[6] {os.path.basename(out_svg)} 저장 — 평균 차이 {stats['mean_abs_diff']}/255, 크게 다른 픽셀 {stats['pixels_off']}% (총 {stats['total_sec']}s)")
     return stats
 
 

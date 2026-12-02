@@ -49,6 +49,8 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
 
     val active get() = page != null && items.isNotEmpty()
 
+    init { pageView.maskProvider = { selectionMask() } }
+
     /** 보이는 쪽이 바뀔 때 */
     fun setPage(d: Doc, p: Page?) {
         if (pe != null) finishPara(true)   // 고치던 문단은 저장하고 넘어간다
@@ -76,9 +78,112 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
             val pa = o.optJSONArray("paras")
             paras = if (pa == null) emptyList() else List(pa.length()) { pa.getJSONObject(it) }
             hasParas = pa != null
+            loadIdmap(o.optJSONObject("idmap"))
         } catch (_: Exception) {
             items = emptyList(); blocks = emptyList(); paras = emptyList(); hasParas = false
+            idm = null
         }
+    }
+
+    // ───────────── 요소 지도(엔진의 idmap.bin): 픽셀마다 맨 위에 그려진 요소 ─────────────
+    // 누른 곳에 실제로 그려진 요소를 고르고(큰 상자가 그 안의 작은 요소를 가리지 않게),
+    // 끌 때는 고른 요소의 픽셀만 떠서 옮긴다(파란 상자 안의 다른 요소는 제자리에).
+    private var idm: ShortArray? = null
+    private var idW = 0
+    private var idH = 0
+    private var idS = 1f
+    private var idIds: List<String> = emptyList()
+    private val idIndex = HashMap<String, Int>()
+
+    private fun loadIdmap(info: JSONObject?) {
+        idm = null; idIds = emptyList(); idIndex.clear()
+        if (info == null) return
+        val f = File(indexFile()!!.parentFile, "idmap.bin")
+        if (!f.exists()) return
+        try {
+            val w = info.getInt("w"); val h = info.getInt("h")
+            val raw = java.util.zip.InflaterInputStream(f.inputStream()).use { it.readBytes() }
+            if (raw.size < w * h * 2) return
+            val bb = java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            val arr = ShortArray(w * h); bb.get(arr)
+            val ids = info.getJSONArray("ids")
+            idIds = List(ids.length()) { ids.getString(it) }
+            for ((k, s) in idIds.withIndex()) idIndex[s] = k + 1
+            idW = w; idH = h; idS = info.optDouble("s", 1.0).toFloat(); idm = arr
+        } catch (_: Throwable) {
+            idm = null
+        }
+    }
+
+    /** (x, y) 둘레 r(쪽 좌표) 안에서 실제로 그려진 요소 중 가장 가까운 것(같은 거리면 작은 것) */
+    private fun pixelHit(x: Float, y: Float): JSONObject? {
+        val m = idm ?: return null
+        val r = (Ui.dp(a, 10f) / pageView.viewScale()).coerceIn(3f, 40f)
+        val cx = x * idS; val cy = y * idS; val rr = r * idS
+        val x0 = (cx - rr).toInt().coerceAtLeast(0); val x1 = (cx + rr).toInt().coerceAtMost(idW - 1)
+        val y0 = (cy - rr).toInt().coerceAtLeast(0); val y1 = (cy + rr).toInt().coerceAtMost(idH - 1)
+        var best = -1; var bestD = Float.MAX_VALUE; var bestA = Float.MAX_VALUE
+        for (yy in y0..y1) for (xx in x0..x1) {
+            val v = m[yy * idW + xx].toInt() and 0xFFFF
+            if (v == 0) continue
+            val d = (xx + 0.5f - cx) * (xx + 0.5f - cx) + (yy + 0.5f - cy) * (yy + 0.5f - cy)
+            if (d > rr * rr) continue
+            val it = item(idIds[v - 1]) ?: continue
+            val b = arr4(it, "bbox") ?: continue
+            val area = (b[2] - b[0]) * (b[3] - b[1])
+            if (d < bestD - 0.5f || (d < bestD + 0.5f && area < bestA)) { best = v; bestD = d; bestA = area }
+        }
+        return if (best > 0) item(idIds[best - 1]) else null
+    }
+
+    /** 끌기용: 고른 것의 픽셀만 칠한 ALPHA_8 그림과 그 자리(쪽 좌표). 지도가 없으면 null(상자째 옮겨 그린다) */
+    fun selectionMask(): Pair<android.graphics.Bitmap, RectF>? {
+        val m = idm ?: return null
+        val s = sel ?: return null
+        val want = HashSet<Int>()
+        val mem = if (s.optString("kind") == "block" || s.optString("kind") == "frame") members(s) else listOf(s)
+        for (e in mem) {
+            (idIndex[e.getString("id")] ?: idIndex[e.optString("parent")])?.let { want += it }
+            if (e.optBoolean("group")) for (it in items) if (it.optString("parent") == e.getString("id")) idIndex[it.getString("id")]?.let { k -> want += k }
+        }
+        if (want.isEmpty()) return null
+        var xr: FloatArray? = null   // 글자 범위만 고른 때: 그 글자들의 가로 범위
+        if (isText() && !wholeLine()) {
+            val ch = s.getJSONArray("chars")
+            xr = floatArrayOf(ch.getJSONArray(ra).optDouble(0).toFloat() - 1f, ch.getJSONArray(rb - 1).optDouble(1).toFloat() + 1f)
+        }
+        var bx0 = idW; var by0 = idH; var bx1 = -1; var by1 = -1
+        val xa = xr?.let { (it[0] * idS).toInt() } ?: 0
+        val xb = xr?.let { (it[1] * idS).toInt() + 1 } ?: idW
+        for (yy in 0 until idH) {
+            val row = yy * idW
+            for (xx in xa.coerceAtLeast(0) until xb.coerceAtMost(idW)) {
+                val v = m[row + xx].toInt() and 0xFFFF
+                if (v != 0 && v in want) {
+                    if (xx < bx0) bx0 = xx; if (xx > bx1) bx1 = xx
+                    if (yy < by0) by0 = yy; if (yy > by1) by1 = yy
+                }
+            }
+        }
+        if (bx1 < 0) return null
+        bx0 = (bx0 - 1).coerceAtLeast(0); by0 = (by0 - 1).coerceAtLeast(0)
+        bx1 = (bx1 + 1).coerceAtMost(idW - 1); by1 = (by1 + 1).coerceAtMost(idH - 1)
+        val w = bx1 - bx0 + 1; val h = by1 - by0 + 1
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ALPHA_8)
+        val stride = bmp.rowBytes
+        val px = ByteArray(stride * h)
+        for (yy in by0..by1) for (xx in bx0..bx1) {
+            if (xx < xa || xx >= xb) continue
+            val v = m[yy * idW + xx].toInt() and 0xFFFF
+            if (v == 0 || v !in want) continue
+            // 한 칸 둘레까지(글자 가장자리의 흐린 픽셀도 함께 옮기도록)
+            for (dy in -1..1) for (dx in -1..1) {
+                val qx = xx + dx - bx0; val qy = yy + dy - by0
+                if (qx in 0 until w && qy in 0 until h) px[qy * stride + qx] = 0xFF.toByte()
+            }
+        }
+        bmp.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(px))
+        return bmp to RectF(bx0 / idS, by0 / idS, (bx1 + 1) / idS, (by1 + 1) / idS)
     }
 
     // ───────────── 문단 고치기(워드처럼) ─────────────
@@ -417,10 +522,16 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
     fun tap(x: Float, y: Float) {
         if (!active) return
         lastTap = floatArrayOf(x, y)
-        val t = textAt(x, y)
+        // 먼저 누른 곳 둘레에 실제로 그려진 요소(요소 지도). 아무것도 없으면 상자 범위로 찾는다
+        val ph = pixelHit(x, y)
+        val t = if (ph != null) ph.takeIf { it.optString("kind") == "text" } else textAt(x, y)
+        val phShape = ph?.takeIf { it.optString("kind") != "text" }?.let { s ->
+            if (groupMode && s.optString("kind") == "part") parentOf(s) ?: s else s
+        }
+        val shapeHit = { if (ph != null) phShape else shapeAt(x, y) }
         if (unit == Unit_.BLOCK) {
             // 글상자째: 글자 줄이나 읽지 못한 줄을 누르면 그 줄이 든 글상자, 테두리 상자 안의 빈 곳을 누르면 테두리째
-            val hit = t ?: shapeAt(x, y)?.let { s -> if (s.optString("kind") == "part") parentOf(s) ?: s else s }
+            val hit = t ?: shapeHit()?.let { s -> if (s.optString("kind") == "part") parentOf(s) ?: s else s }
             val bid = hit?.optString("block", "") ?: ""
             if (bid.isNotEmpty()) block(bid)?.let { ra = 0; rb = 0; select(blockSel(it)); return }
             val fo = hit?.optJSONArray("frame_of")
@@ -445,7 +556,7 @@ class Editor(private val a: Activity, private val pageView: PageView, private va
             select(t)
             return
         }
-        val s = shapeAt(x, y)
+        val s = shapeHit()
         if (s == null) clear() else { ra = 0; rb = 0; select(s) }
     }
 
