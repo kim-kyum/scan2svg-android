@@ -1,0 +1,107 @@
+12-03 17:23:22.349 D/AndroidRuntime( 4185): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-03 17:23:22.356 I/AndroidRuntime( 4185): Using default boot image
+12-03 17:23:22.356 I/AndroidRuntime( 4185): Leaving lock profiling enabled
+12-03 17:23:22.438 D/AndroidRuntime( 4185): Calling main entry com.android.commands.am.Am
+12-03 17:23:24.581 W/app.scanote( 4244): type=1400 audit(0.0:27): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/bootstrap-native/x86_64/zlib.so" dev="dm-40" ino=327802 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:24.697 W/app.scanote( 4244): type=1400 audit(0.0:28): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/bootstrap-native/x86_64/java/chaquopy.so" dev="dm-40" ino=327788 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:24.717 W/app.scanote( 4244): type=1400 audit(0.0:29): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/bootstrap-native/x86_64/_ctypes.so" dev="dm-40" ino=327792 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:24.729 W/app.scanote( 4244): type=1400 audit(0.0:30): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/bootstrap-native/x86_64/_struct.so" dev="dm-40" ino=327797 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:24.749 W/app.scanote( 4244): type=1400 audit(0.0:31): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/bootstrap-native/x86_64/_bz2.so" dev="dm-40" ino=327795 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:24.946 I/TestRunner( 4244): run started: 1 tests
+12-03 17:23:24.947 I/TestRunner( 4244): started: scanDocumentAndWrite(app.scanote.PipelineTest)
+12-03 17:23:25.749 W/roidJUnitRunner( 4244): type=1400 audit(0.0:45): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/requirements/chaquopy/lib/libjpeg_chaquopy.so" dev="dm-40" ino=327856 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:25.765 W/roidJUnitRunner( 4244): type=1400 audit(0.0:46): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/requirements/chaquopy/lib/libpng16.so" dev="dm-40" ino=327857 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:26.033 W/roidJUnitRunner( 4244): type=1400 audit(0.0:47): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/requirements/chaquopy/lib/libgfortran.so.3" dev="dm-40" ino=327859 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:26.049 W/roidJUnitRunner( 4244): type=1400 audit(0.0:48): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/requirements/chaquopy/lib/libopenblas.so" dev="dm-40" ino=327858 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:26.121 W/roidJUnitRunner( 4244): type=1400 audit(0.0:49): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/requirements/chaquopy/lib/libc++_shared.so" dev="dm-40" ino=327860 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:26.833 W/roidJUnitRunner( 4244): type=1400 audit(0.0:56): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/requirements/numpy/fft/_pocketfft_internal.so" dev="dm-40" ino=328329 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:26.889 W/roidJUnitRunner( 4244): type=1400 audit(0.0:57): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/requirements/numpy/random/mtrand.so" dev="dm-40" ino=328330 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:26.921 W/roidJUnitRunner( 4244): type=1400 audit(0.0:58): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/requirements/numpy/random/bit_generator.so" dev="dm-40" ino=328331 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:26.957 W/roidJUnitRunner( 4244): type=1400 audit(0.0:59): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/requirements/numpy/random/_common.so" dev="dm-40" ino=328332 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:26.977 W/roidJUnitRunner( 4244): type=1400 audit(0.0:60): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/stdlib-x86_64/_hashlib.so" dev="dm-40" ino=328333 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:31.846 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/app/math_ocr.py:177: ResourceWarning: unclosed file <_io.TextIOWrapper name='/data/user/0/app.scanote/files/models/preprocessor_config.json' mode='r' encoding='utf-8'>
+12-03 17:23:31.846 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:23:31.846 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/app/math_ocr.py:177: ResourceWarning: unclosed file <_io.TextIOWrapper name='/data/user/0/app.scanote/files/models/generation_config.json' mode='r' encoding='utf-8'>
+12-03 17:23:31.846 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:23:31.846 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/app/math_ocr.py:177: ResourceWarning: unclosed file <_io.TextIOWrapper name='/data/user/0/app.scanote/files/models/config.json' mode='r' encoding='utf-8'>
+12-03 17:23:31.846 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:23:31.847 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/app/math_ocr.py:177: ResourceWarning: unclosed file <_io.TextIOWrapper name='/data/user/0/app.scanote/files/models/tokenizer.json' mode='r' encoding='utf-8'>
+12-03 17:23:31.847 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:23:32.257 W/roidJUnitRunner( 4244): type=1400 audit(0.0:80): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/requirements/PIL/_imagingmath.so" dev="dm-40" ino=329428 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:23:32.275 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/app/scan2svg.py:5638: ResourceWarning: unclosed file <_io.BufferedReader name='/data/data/app.scanote/files/docs/1772627d4736/a542830c081c/src.jpg'>
+12-03 17:23:32.275 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:23:33.969 I/scan2svg( 4244):     (입체 모델: 가로로 휨, 활꼴 높이 0.06%, 오차 평면 1.54→휨 1.54px, 초점 0.63×긴변, 변 4개·줄 45개)
+12-03 17:23:34.243 I/scan2svg( 4244):     입체 모델로 폄: 1767x2400 (휜 정도 0.1%)
+12-03 17:23:34.246 I/scan2svg( 4244):     용지 펴기: 테두리+입체 모델
+12-03 17:23:35.146 I/scan2svg( 4244):     A4 비율로 맞춤: 1767x2400 (비율 1.358) → 1697x2400
+12-03 17:23:35.679 I/scan2svg( 4244): [1] 스캔 준비 1697x2400 (3.8s)
+12-03 17:23:36.299 I/scan2svg( 4244): [1] 용지 검출 → 1697x2400px
+12-03 17:23:36.300 I/scan2svg( 4244):     (Pillow에 Raqm 조판 기능이 없어 단순 조판으로 진행합니다: 커닝·합자 없이 글자를 놓습니다)
+12-03 17:23:48.831 I/scan2svg( 4244): [2] 팔레트 7색: #fef2a4 #fddb5e #de493c #7eb7ee #000000 #2b458f #595131 / 사진 영역 1곳
+12-03 17:24:06.369 I/scan2svg( 4244): [3] 글자 줄 후보 19개 → 첫 OCR로 읽힌 줄 18개
+12-03 17:24:06.866 I/scan2svg( 4244):     띄어쓰기 고침(파일 이름): 'python scan2svg .py photo.jpg -o result.svg' → 'python scan2svg.py photo.jpg -o result.svg'
+12-03 17:24:15.193 W/roidJUnitRunner( 4244): type=1400 audit(0.0:317): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/stdlib-x86_64/_heapq.so" dev="dm-40" ino=329449 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:24:15.213 W/roidJUnitRunner( 4244): type=1400 audit(0.0:318): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/stdlib-x86_64/_elementtree.so" dev="dm-40" ino=329450 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:24:15.213 W/roidJUnitRunner( 4244): type=1400 audit(0.0:319): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/stdlib-x86_64/pyexpat.so" dev="dm-40" ino=329451 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:24:21.600 I/scan2svg( 4244): [4] 글꼴 대입: 줄 18개 × 후보 글꼴 384개 = 6912쌍 중, 작게 그려 훑기 1112회(전체 글꼴과 견준 줄은 7개) + 제 크기 정밀 비교 164쌍 (15.2s)
+12-03 17:24:21.729 W/roidJUnitRunner( 4244): type=1400 audit(0.0:345): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/stdlib-x86_64/_queue.so" dev="dm-40" ino=328563 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:24:42.770 I/scan2svg( 4244):     문맥 검사: 낱말 1개 고침, 확인이 필요한 낱말 0개, 로마자 0개, 띄어쓰기 0곳 (0.27s)
+12-03 17:24:42.770 I/scan2svg( 4244):     다시 읽기: 미심쩍은 2줄을 다른 설정으로 재인식 → 0줄 교체 (21.2s)
+12-03 17:24:42.870 I/scan2svg( 4244):     본문 글자색: 무채색 본문(밝기 0) → 검정으로 맞춤 0줄
+12-03 17:24:42.871 I/scan2svg( 4244):     표 1개(칸 9개)
+12-03 17:24:42.872 I/scan2svg( 4244):     글상자 17개: 글꼴 맞춘 줄 0, 크기 0, 색 0
+12-03 17:24:43.101 I/scan2svg( 4244):     글자로 확정 18/19줄
+12-03 17:24:43.103 I/scan2svg( 4244):     문서 틀 맞추기: 들여쓰기 4단계로 9줄, 줄 간격 0줄, 크기 5줄 (0.00s)
+12-03 17:24:43.716 I/scan2svg( 4244): [5] 기본 도형 {'rect': 1, 'ellipse': 1, 'line': 1, 'rect(선)': 1, 'ellipse(선)': 1, 'group': 1} / 일러스트 묶음 2개(경로 5개) / 이미지 1개
+12-03 17:24:44.993 I/scan2svg( 4244): [6] result.svg 저장 — 평균 차이 3.39/255, 크게 다른 픽셀 1.262% (총 68.83s)
+12-03 17:24:45.637 W/roidJUnitRunner( 4244): type=1400 audit(0.0:352): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/stdlib-x86_64/unicodedata.so" dev="dm-40" ino=328326 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:24:45.747 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/requirements/fontTools/ttLib/tables/_h_m_t_x.py:91: ResourceWarning: unclosed file <_io.BufferedReader name='/system/fonts/DroidSans-Bold.ttf'>
+12-03 17:24:45.748 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:24:45.748 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/requirements/fontTools/ttLib/tables/_h_m_t_x.py:91: ResourceWarning: unclosed file <_io.BufferedReader name='/system/fonts/NotoSansTamilUI-VF.ttf'>
+12-03 17:24:45.748 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:24:46.144 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/requirements/fontTools/ttLib/tables/_h_m_t_x.py:66: ResourceWarning: unclosed file <_io.BufferedReader name='/data/user/0/app.scanote/files/bundled_fonts/Poppins-Medium.ttf'>
+12-03 17:24:46.144 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:24:46.225 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/requirements/fontTools/misc/psCharStrings.py:1137: ResourceWarning: unclosed file <_io.BufferedReader name='/data/user/0/app.scanote/files/bundled_fonts/NotoSerifKR-Bold.ttf'>
+12-03 17:24:46.225 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:24:46.511 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/requirements/fontTools/ttLib/tables/_h_m_t_x.py:66: ResourceWarning: unclosed file <_io.BufferedReader name='/system/fonts/NotoSansCJK-Regular.ttc'>
+12-03 17:24:46.511 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:24:46.512 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/requirements/fontTools/ttLib/tables/_h_m_t_x.py:66: ResourceWarning: unclosed file <_io.BufferedReader name='/data/user/0/app.scanote/files/bundled_fonts/Lora-Regular.ttf'>
+12-03 17:24:46.512 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:24:46.512 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/requirements/fontTools/ttLib/tables/_h_m_t_x.py:66: ResourceWarning: unclosed file <_io.BufferedReader name='/data/user/0/app.scanote/files/bundled_fonts/SpoqaHanSansNeo-Bold.ttf'>
+12-03 17:24:46.512 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:24:46.611 I/scan2svg( 4244): [7] PDF 쪽 만들기 (1.61s)
+12-03 17:24:46.668 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/app/edit.py:840: ResourceWarning: unclosed file <_io.BufferedReader name='/data/user/0/app.scanote/files/bundled_fonts/DejaVuSansMono.ttf'>
+12-03 17:24:46.668 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:24:47.136 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/app/scan2svg.py:5638: ResourceWarning: unclosed file <_io.BufferedReader name='/data/data/app.scanote/files/docs/1772627d4736/9efb718461fc/src.jpg'>
+12-03 17:24:47.137 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:24:48.200 I/scan2svg( 4244):     (입체 모델: 가로로 휨, 활꼴 높이 0.44%, 오차 평면 4.52→휨 4.53px, 초점 1.42×긴변, 변 4개·줄 82개)
+12-03 17:24:48.201 I/scan2svg( 4244):     용지 펴기: 테두리
+12-03 17:24:48.483 I/scan2svg( 4244):     (입체 펴기 가로 모델: 오차 0.60→0.60px)
+12-03 17:24:48.848 I/scan2svg( 4244): [1] 스캔 준비 1697x2400 (2.0s)
+12-03 17:24:50.769 I/scan2svg( 4244): [1] 용지 검출 → 1697x2400px
+12-03 17:24:50.770 I/scan2svg( 4244):     (Pillow에 Raqm 조판 기능이 없어 단순 조판으로 진행합니다: 커닝·합자 없이 글자를 놓습니다)
+12-03 17:25:05.425 W/roidJUnitRunner( 4244): type=1400 audit(0.0:358): avc:  granted  { execute } for  path="/data/data/app.scanote/files/chaquopy/AssetFinder/stdlib-x86_64/_csv.so" dev="dm-40" ino=327739 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c192,c256,c512,c768 tclass=file app=app.scanote
+12-03 17:25:05.492 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/requirements/ziafont/fontread.py:67: ResourceWarning: unclosed file <_io.BufferedReader name='/data/user/0/app.scanote/files/bundled_fonts/NotoSansKR-Bold.ttf'>
+12-03 17:25:05.492 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:25:34.247 I/scan2svg( 4244):     수식: 찾은 6개 중 3개를 수식으로 다시 그림 (42.47s)
+12-03 17:25:34.298 I/scan2svg( 4244): [2] 팔레트 2색: #000000 #7e8180 / 사진 영역 0곳
+12-03 17:25:42.350 I/scan2svg( 4244): [3] 글자 줄 후보 30개 → 첫 OCR로 읽힌 줄 15개
+12-03 17:25:51.167 I/scan2svg( 4244): [4] 글꼴 대입: 줄 15개 × 후보 글꼴 384개 = 5760쌍 중, 작게 그려 훑기 2256회(전체 글꼴과 견준 줄은 12개) + 제 크기 정밀 비교 172쌍 (8.8s)
+12-03 17:26:19.978 I/scan2svg( 4244):     문맥 검사: 낱말 0개 고침, 확인이 필요한 낱말 1개, 로마자 0개, 띄어쓰기 0곳 (0.05s)
+12-03 17:26:19.979 I/scan2svg( 4244):     다시 읽기: 미심쩍은 21줄을 다른 설정으로 재인식 → 0줄 교체 (28.8s)
+12-03 17:26:20.404 I/scan2svg( 4244):     본문 글자색: 무채색 본문(밝기 0) → 검정으로 맞춤 0줄
+12-03 17:26:20.413 I/scan2svg( 4244):     글상자 30개: 글꼴 맞춘 줄 0, 크기 0, 색 0
+12-03 17:26:20.460 I/scan2svg( 4244):     글자로 확정 10/30줄
+12-03 17:26:20.461 I/scan2svg( 4244):     문서 틀 맞추기: 들여쓰기 2단계로 3줄, 줄 간격 0줄, 크기 2줄 (0.00s)
+12-03 17:26:20.967 I/scan2svg( 4244): [5] 기본 도형 {'rect(선)': 60, 'rect': 21, 'line': 18, 'ellipse': 26, '옅은 선': 61} / 일러스트 묶음 12개(경로 16개) / 이미지 0개
+12-03 17:26:22.437 I/scan2svg( 4244): [6] result.svg 저장 — 평균 차이 1.64/255, 크게 다른 픽셀 0.538% (총 93.09s)
+12-03 17:26:23.022 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/requirements/fontTools/ttLib/tables/_h_m_t_x.py:91: ResourceWarning: unclosed file <_io.BufferedReader name='/system/fonts/DancingScript-Regular.ttf'>
+12-03 17:26:23.022 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:26:23.321 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/requirements/fontTools/ttLib/tables/_g_l_y_f.py:705: ResourceWarning: unclosed file <_io.BufferedReader name='/data/user/0/app.scanote/files/bundled_fonts/NotoSansKR-Bold.ttf'>
+12-03 17:26:23.321 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:26:23.321 W/python.stderr( 4244): /data/data/app.scanote/files/chaquopy/AssetFinder/requirements/fontTools/ttLib/tables/_g_l_y_f.py:705: ResourceWarning: unclosed file <_io.BufferedReader name='/data/user/0/app.scanote/files/bundled_fonts/NotoSansKR-Regular.ttf'>
+12-03 17:26:23.321 W/python.stderr( 4244): ResourceWarning: Enable tracemalloc to get the object allocation traceback
+12-03 17:26:23.618 I/scan2svg( 4244): [7] PDF 쪽 만들기 (1.17s)
+12-03 17:26:40.994 I/TestRunner( 4244): finished: scanDocumentAndWrite(app.scanote.PipelineTest)
+12-03 17:26:40.995 I/TestRunner( 4244): run finished: 1 tests, 0 failed, 0 ignored
+12-03 17:26:41.191 I/AndroidRuntime( 4185): VM exiting with result code 0.

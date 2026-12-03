@@ -1,0 +1,578 @@
+{
+ "source": "src.jpg",
+ "page_found": true,
+ "size": [
+  1697,
+  2400
+ ],
+ "page_mm": [
+  210.0,
+  297.0
+ ],
+ "raqm": false,
+ "math_found": 6,
+ "math": [
+  {
+   "latex": "y = - { \\textstyle \\frac { 1 } { 2 } } x ^ { 2 } + 2 x \\quad \\quad \\mathrm { { \\Delta ~ y } }",
+   "score": 0.625,
+   "det": 0.636,
+   "box": [
+    914,
+    286,
+    1211,
+    394
+   ],
+   "accepted": false
+  },
+  {
+   "latex": "y = x ^ { 2 } - 4 x + 3",
+   "score": 0.922,
+   "det": 0.741,
+   "box": [
+    168,
+    292,
+    425,
+    390
+   ],
+   "accepted": true
+  },
+  {
+   "latex": "y = - x ^ { 2 } + 6 x - 5 _ { \\mathrm { ~ y } }",
+   "score": 0.605,
+   "det": 0.702,
+   "box": [
+    919,
+    949,
+    1199,
+    1049
+   ],
+   "accepted": false
+  },
+  {
+   "latex": "y = 2 ( x - 1 ) ^ { 2 } - 3 _ { \\mathrm { ~ y } }",
+   "score": 0.819,
+   "det": 0.804,
+   "box": [
+    171,
+    952,
+    441,
+    1027
+   ],
+   "accepted": true
+  },
+  {
+   "latex": "y = { \\textstyle \\frac { 1 } { 3 } } ( x + 2 ) ^ { 2 } + 1 \\atop { \\mathrm { v } }",
+   "score": 0.646,
+   "det": 0.756,
+   "box": [
+    171,
+    1604,
+    440,
+    1679
+   ],
+   "accepted": false
+  },
+  {
+   "latex": "y = x ^ { 2 } + 2 x + 4",
+   "score": 0.931,
+   "det": 0.8,
+   "box": [
+    920,
+    1609,
+    1167,
+    1681
+   ],
+   "accepted": true
+  }
+ ],
+ "math_sec": 42.47,
+ "blank_fill_parts": 0,
+ "blur_sigma": 1.1,
+ "blur_from": "edges",
+ "font_candidates": 384,
+ "coarse_evals": 2256,
+ "fine_evals": 172,
+ "full_scans": 12,
+ "tree_scans": 11,
+ "lines": 15,
+ "font_match_sec": 8.65,
+ "ko_locl": false,
+ "reread_lines": 21,
+ "reread_changed": 0,
+ "chars_fixed": 0,
+ "reread_cut": true,
+ "reread_sec": 28.76,
+ "context_fixed": 0,
+ "context_unknown": 1,
+ "context_latin": 0,
+ "context_spacing": 0,
+ "context_sec": 0.05,
+ "median_text_px": 28,
+ "low_resolution": false,
+ "text_black_snapped": 0,
+ "tables": 0,
+ "blocks": 30,
+ "block_font_unified": 0,
+ "block_size_unified": 0,
+ "block_color_unified": 0,
+ "indent_levels": 2,
+ "indent_snapped": 3,
+ "pitch_snapped": 0,
+ "size_snapped": 2,
+ "mean_abs_diff": 1.64,
+ "pixels_off": 0.538,
+ "texts": [
+  {
+   "text": "2. 이차함수의 그래프 그리기 (교과서 52쪽)",
+   "ocr_conf": 79,
+   "accepted": true,
+   "font": "Noto Sans KR Bold",
+   "score": 0.977,
+   "size_px": 34.9,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.977,
+     "Noto Sans KR Bold"
+    ],
+    [
+     0.977,
+     "Noto Sans KR ExtraBold"
+    ],
+    [
+     0.971,
+     "Noto Sans KR SemiBold"
+    ],
+    [
+     0.964,
+     "Spoqa Han Sans Neo Bold"
+    ]
+   ],
+   "weak_chars": []
+  },
+  {
+   "text": "반 번 이름",
+   "ocr_conf": 63,
+   "accepted": true,
+   "font": "Noto Sans KR Regular",
+   "score": 0.649,
+   "size_px": 26.3,
+   "word_spacing_px": 21.06,
+   "alternatives": [
+    [
+     0.647,
+     "NanumSquare Regular"
+    ],
+    [
+     0.618,
+     "NanumSquare Bold"
+    ],
+    [
+     0.616,
+     "Pretendard Regular"
+    ],
+    [
+     0.596,
+     "Hahmlet Regular"
+    ]
+   ],
+   "weak_chars": [
+    [
+     "번",
+     0.0
+    ]
+   ]
+  },
+  {
+   "text": "다음 이차함수의 그래프를 좌표평면 위에 그리고, 꼭짓점의 좌표와 축의 방정식을 구하시오.",
+   "ocr_conf": 82,
+   "accepted": true,
+   "font": "Noto Serif KR Regular",
+   "score": 0.959,
+   "size_px": 26.7,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.968,
+     "Noto Serif KR Light"
+    ],
+    [
+     0.963,
+     "Noto Serif KR Medium"
+    ],
+    [
+     0.959,
+     "Noto Serif KR Regular"
+    ],
+    [
+     0.958,
+     "Noto Serif CJK KR Regular"
+    ]
+   ],
+   "weak_chars": []
+  },
+  {
+   "text": "2",
+   "ocr_conf": 87,
+   "accepted": true,
+   "font": "Noto Sans Mono CJK KR Regular",
+   "score": 0.953,
+   "size_px": 22.8,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.953,
+     "Noto Sans Mono CJK KR Regular"
+    ],
+    [
+     0.926,
+     "Oswald SemiBold"
+    ],
+    [
+     0.904,
+     "NanumGothicCoding Regular"
+    ],
+    [
+     0.895,
+     "PT Serif Regular"
+    ]
+   ],
+   "weak_chars": []
+  },
+  {
+   "text": "(1)",
+   "ocr_conf": 66,
+   "accepted": true,
+   "font": "Noto Sans KR Bold",
+   "score": 0.958,
+   "size_px": 26.4,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.962,
+     "Noto Sans KR SemiBold"
+    ],
+    [
+     0.958,
+     "Noto Sans KR Bold"
+    ],
+    [
+     0.951,
+     "Noto Sans KR Medium"
+    ],
+    [
+     0.95,
+     "Source Sans Pro Regular"
+    ]
+   ],
+   "weak_chars": []
+  },
+  {
+   "text": "(2)",
+   "ocr_conf": 90,
+   "accepted": true,
+   "font": "Source Sans Pro Regular",
+   "score": 0.935,
+   "size_px": 32.1,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.937,
+     "NanumGothic Regular"
+    ],
+    [
+     0.935,
+     "Source Sans Pro Regular"
+    ],
+    [
+     0.933,
+     "Noto Sans CJK KR Regular"
+    ],
+    [
+     0.932,
+     "Gothic A1 Regular"
+    ]
+   ],
+   "weak_chars": []
+  },
+  {
+   "text": "2",
+   "ocr_conf": 72,
+   "accepted": false,
+   "font": "PT Serif Regular",
+   "score": 0.925,
+   "size_px": 23.1,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.94,
+     "Noto Sans Mono CJK KR Regular"
+    ],
+    [
+     0.937,
+     "Source Sans 3 Regular"
+    ],
+    [
+     0.925,
+     "PT Serif Regular"
+    ],
+    [
+     0.913,
+     "Oswald SemiBold"
+    ]
+   ]
+  },
+  {
+   "text": "(3)",
+   "ocr_conf": 89,
+   "accepted": true,
+   "font": "Source Sans Pro Regular",
+   "score": 0.938,
+   "size_px": 32.1,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.938,
+     "Source Sans Pro Regular"
+    ],
+    [
+     0.936,
+     "NanumGothic Regular"
+    ],
+    [
+     0.932,
+     "Gothic A1 Regular"
+    ],
+    [
+     0.928,
+     "Noto Sans CJK KR Regular"
+    ]
+   ],
+   "weak_chars": []
+  },
+  {
+   "text": "(4)",
+   "ocr_conf": 89,
+   "accepted": true,
+   "font": "Source Sans Pro Regular",
+   "score": 0.949,
+   "size_px": 32.1,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.949,
+     "Source Sans Pro Regular"
+    ],
+    [
+     0.943,
+     "Noto Sans CJK KR Regular"
+    ],
+    [
+     0.939,
+     "Noto Serif KR Regular"
+    ],
+    [
+     0.932,
+     "NanumGothic Regular"
+    ]
+   ],
+   "weak_chars": []
+  },
+  {
+   "text": "4A00. )",
+   "ocr_conf": 36,
+   "accepted": false,
+   "font": "Gasoek One Regular",
+   "score": 0.676,
+   "size_px": 26.4,
+   "word_spacing_px": 15.38,
+   "alternatives": [
+    [
+     0.676,
+     "Gasoek One Regular"
+    ],
+    [
+     0.653,
+     "Black Han Sans Regular"
+    ],
+    [
+     0.641,
+     "Dokdo Regular"
+    ],
+    [
+     0.639,
+     "IBM Plex Mono Bold"
+    ]
+   ]
+  },
+  {
+   "text": "A. )",
+   "ocr_conf": 43,
+   "accepted": false,
+   "font": "Gasoek One Regular",
+   "score": 0.479,
+   "size_px": 23.2,
+   "word_spacing_px": 18.53,
+   "alternatives": [
+    [
+     0.479,
+     "Gasoek One Regular"
+    ],
+    [
+     0.449,
+     "Fira Sans Bold"
+    ],
+    [
+     0.449,
+     "Oswald SemiBold"
+    ],
+    [
+     0.448,
+     "PT Sans Bold"
+    ]
+   ]
+  },
+  {
+   "text": "(5) y=tu+ 2)°+ 1",
+   "ocr_conf": 59,
+   "accepted": false,
+   "font": "Nanum Pen Regular",
+   "score": 0.45,
+   "size_px": 50.5,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.46,
+     "Gothic A1 ExtraLight"
+    ],
+    [
+     0.45,
+     "Nanum Pen Regular"
+    ],
+    [
+     0.449,
+     "Nanum Brush Script Regular"
+    ],
+    [
+     0.444,
+     "Gothic A1 Light"
+    ]
+   ]
+  },
+  {
+   "text": "(6)",
+   "ocr_conf": 82,
+   "accepted": true,
+   "font": "Source Sans Pro Regular",
+   "score": 0.931,
+   "size_px": 32.1,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.943,
+     "NanumGothic Regular"
+    ],
+    [
+     0.931,
+     "Source Sans Pro Regular"
+    ],
+    [
+     0.929,
+     "Noto Sans CJK KR Regular"
+    ],
+    [
+     0.927,
+     "Gothic A1 Regular"
+    ]
+   ],
+   "weak_chars": []
+  },
+  {
+   "text": "-3",
+   "ocr_conf": 57,
+   "accepted": false,
+   "font": "Source Code Pro Bold",
+   "score": 0.388,
+   "size_px": 31.2,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.388,
+     "Courier Prime Bold"
+    ],
+    [
+     0.388,
+     "Source Code Pro Bold"
+    ],
+    [
+     0.282,
+     "Courier Prime Regular"
+    ],
+    [
+     0.267,
+     "Oswald SemiBold"
+    ]
+   ]
+  },
+  {
+   "text": "경기북과학고등학교 22기 수학 |",
+   "ocr_conf": 61,
+   "accepted": true,
+   "font": "SUIT Bold",
+   "score": 0.94,
+   "size_px": 23.4,
+   "word_spacing_px": 0.0,
+   "alternatives": [
+    [
+     0.943,
+     "SUIT Medium"
+    ],
+    [
+     0.94,
+     "SUIT Bold"
+    ],
+    [
+     0.937,
+     "SUIT Regular"
+    ],
+    [
+     0.928,
+     "Gothic A1 Black"
+    ]
+   ],
+   "weak_chars": [
+    [
+     "|",
+     0.37
+    ]
+   ]
+  }
+ ],
+ "palette": [
+  "#000000",
+  "#7e8180"
+ ],
+ "counts": {
+  "text_lines": 10,
+  "shapes": 125,
+  "illustration_groups": 12,
+  "illustration_paths": 16,
+  "images": 0,
+  "formulas": 3,
+  "unread_lines": 20
+ },
+ "seconds": {
+  "rectify": 1.92,
+  "segment": 43.53,
+  "ocr": 8.04,
+  "fonts_index": 0.01,
+  "font_match": 8.82,
+  "reread": 28.81,
+  "shapes": 0.51
+ },
+ "total_sec": 93.09,
+ "page_px": [
+  1697,
+  2400
+ ]
+}

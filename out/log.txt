@@ -1,0 +1,50 @@
+versions: {"opencv": "4.5.1", "numpy": "1.26.2", "pillow": "11.0.0", "raqm": false, "freetype": "2.9.1"}
+    (입체 모델: 가로로 휨, 활꼴 높이 0.06%, 오차 평면 1.54→휨 1.54px, 초점 0.63×긴변, 변 4개·줄 45개)
+    입체 모델로 폄: 1767x2400 (휜 정도 0.1%)
+    용지 펴기: 테두리+입체 모델
+    A4 비율로 맞춤: 1767x2400 (비율 1.358) → 1697x2400
+[1] 스캔 준비 1697x2400 (3.8s)
+[1] 용지 검출 → 1697x2400px
+    (Pillow에 Raqm 조판 기능이 없어 단순 조판으로 진행합니다: 커닝·합자 없이 글자를 놓습니다)
+[2] 팔레트 7색: #fef2a4 #fddb5e #de493c #7eb7ee #000000 #2b458f #595131 / 사진 영역 1곳
+[3] 글자 줄 후보 19개 → 첫 OCR로 읽힌 줄 18개
+    띄어쓰기 고침(파일 이름): 'python scan2svg .py photo.jpg -o result.svg' → 'python scan2svg.py photo.jpg -o result.svg'
+[4] 글꼴 대입: 줄 18개 × 후보 글꼴 384개 = 6912쌍 중, 작게 그려 훑기 1112회(전체 글꼴과 견준 줄은 7개) + 제 크기 정밀 비교 164쌍 (15.2s)
+    문맥 검사: 낱말 1개 고침, 확인이 필요한 낱말 0개, 로마자 0개, 띄어쓰기 0곳 (0.27s)
+    다시 읽기: 미심쩍은 2줄을 다른 설정으로 재인식 → 0줄 교체 (21.2s)
+    본문 글자색: 무채색 본문(밝기 0) → 검정으로 맞춤 0줄
+    표 1개(칸 9개)
+    글상자 17개: 글꼴 맞춘 줄 0, 크기 0, 색 0
+    글자로 확정 18/19줄
+    문서 틀 맞추기: 들여쓰기 4단계로 9줄, 줄 간격 0줄, 크기 5줄 (0.00s)
+[5] 기본 도형 {'rect': 1, 'ellipse': 1, 'line': 1, 'rect(선)': 1, 'ellipse(선)': 1, 'group': 1} / 일러스트 묶음 2개(경로 5개) / 이미지 1개
+[6] result.svg 저장 — 평균 차이 3.39/255, 크게 다른 픽셀 1.262% (총 68.83s)
+[7] PDF 쪽 만들기 (1.61s)
+progress: 8% 용지 펴기 → 32% 색 나누기 → 42% 글자 읽기 → 55% 글꼴 맞추기 → 62% 다시 읽기 → 82% 문맥 검사 → 92% 도형·그림
+runPage 79.119s ok=true error=
+stats: {"source":"src.jpg","page_found":true,"size":[1697,2400],"page_mm":[210,297],"raqm":false,"math_found":0,"math_sec":5.9,"blank_fill_parts":0,"blur_sigma":1.29,"blur_from":"edges","font_candidates":384,"coarse_evals":1112,"fine_evals":164,"full_scans":7,"tree_scans":7,"lines":18,"font_match_sec":14.74,"ko_locl":false,"reread_lines":2,"reread_changed":0,"chars_fixed":0,"reread_cut":true,"reread_sec":20.04,"context_fixed":1,"context_unknown":0,"context_latin":0,"context_spacing":0,"context_sec":0.27,"median_text_px":37,"low_resolution":false,"text_black_snapped":0,"tables":1,"blocks":17,"block_font_unified":0,"block_size_unified":0,"block_color_unified":0,"indent_levels":4,"indent_snapped":9,"pitch_snapped":0,"size_snapped":5,"mean_abs_diff":3.39,"pixels_off":1.262,"texts":[{"text":"과학 동아리 신입 부원 모집","ocr_conf":80,"accepted":true,"font":"Noto Serif KR Bold","score":0.979,"size_px":98.8,"word_spacing_px":0,"alternatives":[[0.979,"Noto Serif KR Bold"],[0.968,"Noto Serif KR SemiBold"],[0.955,"Noto Serif KR Black"],[0.952,"MaruBuri Bold"]],"weak_chars":[]},{"text":"Science Club Recruitment 2026","ocr_conf":89,"accepted":true,"font":"Poppins Medium","score":0.981,"size_px":47.4,"word_spacing_px":0,"alternatives":[[0.981,"Poppins Medium"],[0.956,"Poppins Regular"],[0.944,"Poppins SemiBold"],[0.896,"Poppins Bold"]],"weak_chars":[]},{"text":"우리 동아리는 매주 목요일 방과 후에 물리 실험실에서 오입니다.","ocr_conf":85,"accepted":true,"font":"Noto Sans CJK KR Regular","score":0.964,"size_px":43.3,"word_spacing_px":0,"alternatives":[[0.965,"Noto Sans CJK KR Regular"],[0.957,"Noto Sans KR Regular"],[0.949,"SUIT Regular"],[0.943,"Spoqa Han Sans Neo Regular"]],"weak_chars":[]},{"text":"천체 관측, 데이터 분석, 간단한 실험을 함께 진행합니다.","ocr_conf":85,"accepted":true,"font":"Noto Sans CJK KR Regular","score":0.962,"size_px":43.3,"word_spacing_px":0,"alternatives":[[0.965,"Noto Sans CJK KR Regular"],[0.964,"Noto Sans KR Regular"],[0.953,"Wanted Sans Regular"],[0.952,"SUIT Regular"]],"weak_chars":[]},{"text":"관심 있는 학생은 누구나 지원할 수 있습니다.","ocr_conf":88,"accepted":true,"font":"Noto Sans CJK KR Regular","score":0.966,"size_px":43.3,"word_spacing_px":0,"alternatives":[[0.969,"Spoqa Han Sans Neo Regular"],[0.966,"Noto Sans CJK KR Regular"],[0.964,"Noto Sans KR Regular"],[0.959,"SUIT Regular"]],"weak_chars":[]},{"text":"We meet every Thursday after school in the physics lab.","ocr_conf":90,"accepted":true,"font":"Lora Regular","score":0.934,"size_px":41.2,"word_spacing_px":0,"alternatives":[[0.934,"Lora Regular"],[0.892,"MaruBuri Regular"],[0.888,"Playfair Display Regular"],[0.882,"MaruBuri SemiBold"]],"weak_chars":[["v",0.79]]},{"text":"Bring your curiosity, a notebook, and a sharp pencil.","ocr_conf":90,"accepted":true,"font":"Lora Regular","score":0.947,"size_px":41.2,"word_spacing_px":0,"alternatives":[[0.951,"Lora Regular"],[0.88,"Playfair Display Regular"],[0.868,"Crimson Pro Regular"],[0.866,"MaruBuri SemiBold"]],"weak_chars":[]},{"text":"활동","ocr_conf":83,"accepted":true,"font":"Spoqa Han Sans Neo Bold","score":0.989,"size_px":38.3,"word_spacing_px":0,"alternatives":[[0.989,"Spoqa Han Sans Neo Bold"],[0.98,"Spoqa Han Sans Neo Medium"],[0.943,"Spoqa Han Sans Neo Regular"],[0.94,"Noto Sans CJK KR Regular"]],"weak_chars":[]},{"text":"요일","ocr_conf":77,"accepted":true,"font":"Noto Sans KR Bold","score":0.987,"size_px":38.6,"word_spacing_px":0,"alternatives":[[0.987,"Noto Sans KR Bold"],[0.984,"Noto Sans KR SemiBold"],[0.982,"Noto Sans KR Medium"],[0.98,"Noto Sans KR ExtraBold"]],"weak_chars":[]},{"text":"장소","ocr_conf":76,"accepted":true,"font":"Noto Sans CJK KR Regular","score":0.929,"size_px":38.9,"word_spacing_px":0,"alternatives":[[0.933,"Noto Sans CJK KR Regular"],[0.931,"Noto Sans KR Regular"],[0.929,"Spoqa Han Sans Neo Regular"],[0.923,"Wanted Sans Regular"]],"weak_chars":[]},{"text":"천체 관측","ocr_conf":83,"accepted":true,"font":"Noto Sans CJK KR Regular","score":0.974,"size_px":38.9,"word_spacing_px":0,"alternatives":[[0.981,"SUIT Regular"],[0.98,"Wanted Sans Regular"],[0.974,"Pretendard Regular"],[0.971,"SUIT Medium"]],"weak_chars":[]},{"text":"목요일","ocr_conf":79,"accepted":true,"font":"Noto Sans CJK KR Regular","score":0.979,"size_px":38.9,"word_spacing_px":0,"alternatives":[[0.979,"Noto Sans CJK KR Regular"],[0.974,"SUIT Regular"],[0.973,"Spoqa Han Sans Neo Regular"],[0.973,"Noto Sans KR Regular"]],"weak_chars":[]},{"text":"학교 옥상","ocr_conf":77,"accepted":true,"font":"Noto Sans CJK KR Regular","score":0.978,"size_px":38.9,"word_spacing_px":0,"alternatives":[[0.979,"SUIT Regular"],[0.974,"Noto Sans CJK KR Regular"],[0.972,"Pretendard Regular"],[0.972,"Wanted Sans Regular"]],"weak_chars":[]},{"text":"데이터 분석","ocr_conf":83,"accepted":true,"font":"Noto Sans CJK KR Regular","score":0.973,"size_px":38.9,"word_spacing_px":0,"alternatives":[[0.977,"Spoqa Han Sans Neo Regular"],[0.973,"Noto Sans CJK KR Regular"],[0.967,"SUIT Regular"],[0.967,"Pretendard Regular"]],"weak_chars":[]},{"text":"화요일","ocr_conf":88,"accepted":true,"font":"Noto Sans CJK KR Regular","score":0.98,"size_px":38.9,"word_spacing_px":0,"alternatives":[[0.98,"Noto Sans CJK KR Regular"],[0.975,"Pretendard Regular"],[0.975,"Wanted Sans Regular"],[0.97,"SUIT Regular"]],"weak_chars":[]},{"text":"컴퓨터실","ocr_conf":85,"accepted":true,"font":"Noto Sans CJK KR Regular","score":0.967,"size_px":38.9,"word_spacing_px":0,"alternatives":[[0.98,"SUIT Regular"],[0.976,"Spoqa Han Sans Neo Regular"],[0.975,"Noto Sans CJK KR Regular"],[0.974,"Noto Sans KR Regular"]],"weak_chars":[]},{"text":"문의: 2학년 3반 교실 앞 게시판","ocr_conf":86,"accepted":true,"font":"Noto Sans CJK KR Regular","score":0.969,"size_px":41.2,"word_spacing_px":0,"alternatives":[[0.974,"Noto Sans KR Regular"],[0.969,"Noto Sans CJK KR Regular"],[0.955,"Spoqa Han Sans Neo Regular"],[0.932,"SUIT Regular"]],"weak_chars":[]},{"text":"python scan2svg.py photo.jpg -o result.svg","ocr_conf":78,"accepted":true,"font":"DejaVu Sans Mono Book","score":0.945,"size_px":30.9,"word_spacing_px":0,"alternatives":[[0.945,"DejaVu Sans Mono Book"],[0.943,"Noto Sans Mono Regular"],[0.937,"Hack Regular"],[0.928,"JetBrains Mono Regular"]],"weak_chars":[]}],"palette":["#fef2a4","#fddb5e","#de493c","#7eb7ee","#000000","#2b458f","#595131"],"counts":{"text_lines":18,"shapes":6,"illustration_groups":2,"illustration_paths":5,"images":1,"formulas":0,"unread_lines":1},"seconds":{"rectify":0.62,"segment":12.53,"ocr":7.75,"fonts_index":9.78,"font_match":15.24,"reread":21.17,"shapes":0.61},"total_sec":68.83,"page_px":[1697,2400],"ocr_calls":4,"pdf_sec":1.61,"pdf":{"pages":1,"fonts":["Noto Serif KR Bold","Poppins Medium","Noto Sans CJK KR Regular","Lora Regular","Spoqa Han Sans Neo Bold","Noto Sans KR Bold","DejaVu Sans Mono Book"],"images":1,"missing_fonts":[]}}
+edits 0.128s: {"ok":true,"applied":2,"failed":[1]}
+font families: 153
+ws     (입체 모델: 가로로 휨, 활꼴 높이 0.44%, 오차 평면 4.52→휨 4.53px, 초점 1.42×긴변, 변 4개·줄 82개)
+ws     용지 펴기: 테두리
+ws     (입체 펴기 가로 모델: 오차 0.60→0.60px)
+ws [1] 스캔 준비 1697x2400 (2.0s)
+ws [1] 용지 검출 → 1697x2400px
+ws     (Pillow에 Raqm 조판 기능이 없어 단순 조판으로 진행합니다: 커닝·합자 없이 글자를 놓습니다)
+ws     수식: 찾은 6개 중 3개를 수식으로 다시 그림 (42.47s)
+ws [2] 팔레트 2색: #000000 #7e8180 / 사진 영역 0곳
+ws [3] 글자 줄 후보 30개 → 첫 OCR로 읽힌 줄 15개
+ws [4] 글꼴 대입: 줄 15개 × 후보 글꼴 384개 = 5760쌍 중, 작게 그려 훑기 2256회(전체 글꼴과 견준 줄은 12개) + 제 크기 정밀 비교 172쌍 (8.8s)
+ws     문맥 검사: 낱말 0개 고침, 확인이 필요한 낱말 1개, 로마자 0개, 띄어쓰기 0곳 (0.05s)
+ws     다시 읽기: 미심쩍은 21줄을 다른 설정으로 재인식 → 0줄 교체 (28.8s)
+ws     본문 글자색: 무채색 본문(밝기 0) → 검정으로 맞춤 0줄
+ws     글상자 30개: 글꼴 맞춘 줄 0, 크기 0, 색 0
+ws     글자로 확정 10/30줄
+ws     문서 틀 맞추기: 들여쓰기 2단계로 3줄, 줄 간격 0줄, 크기 2줄 (0.00s)
+ws [5] 기본 도형 {'rect(선)': 60, 'rect': 21, 'line': 18, 'ellipse': 26, '옅은 선': 61} / 일러스트 묶음 12개(경로 16개) / 이미지 0개
+ws [6] result.svg 저장 — 평균 차이 1.64/255, 크게 다른 픽셀 0.538% (총 93.09s)
+ws [7] PDF 쪽 만들기 (1.17s)
+worksheet 96.809s ok=true total=93.09 counts={"text_lines":10,"shapes":125,"illustration_groups":12,"illustration_paths":16,"images":0,"formulas":3,"unread_lines":20}
+export 0.044s: {"ok":true,"info":{"pages":2,"fonts":["Noto Serif KR Bold","Poppins Medium","Noto Sans CJK KR Regular","Lora Regular","Spoqa Han Sans Neo Bold","Noto Sans KR Bold","DejaVu Sans Mono Book"],"images":2,"missing_fonts":[]}}
+ink after drawing: 4 strokes (before 2); last tool=pen points=73
+OK
