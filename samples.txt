@@ -1,0 +1,22 @@
+02_exam_arch.jpg 2250 3000 417 KB
+03_textbook_bookpage.jpg 2250 3000 480 KB
+04_english_wave.jpg 2250 3000 478 KB
+05_math_corner.jpg 2250 3000 477 KB
+06_code_tilt.jpg 2250 3000 601 KB
+07_note_arch.jpg 2250 3000 457 KB
+08_timetable_fold.jpg 2250 3000 546 KB
+09_news_fold.jpg 2250 3000 563 KB
+10_lab_curl.jpg 2250 3000 541 KB
+11_book_spread.jpg 3000 2250 415 KB
+합계 5.1 MB
+total 5000
+-rw-r--r-- 1 runner runner 427265 Dec  3 17:20 02_exam_arch.jpg
+-rw-r--r-- 1 runner runner 492140 Dec  3 17:20 03_textbook_bookpage.jpg
+-rw-r--r-- 1 runner runner 490105 Dec  3 17:20 04_english_wave.jpg
+-rw-r--r-- 1 runner runner 488878 Dec  3 17:20 05_math_corner.jpg
+-rw-r--r-- 1 runner runner 616284 Dec  3 17:20 06_code_tilt.jpg
+-rw-r--r-- 1 runner runner 468622 Dec  3 17:20 07_note_arch.jpg
+-rw-r--r-- 1 runner runner 559907 Dec  3 17:20 08_timetable_fold.jpg
+-rw-r--r-- 1 runner runner 577429 Dec  3 17:20 09_news_fold.jpg
+-rw-r--r-- 1 runner runner 554022 Dec  3 17:20 10_lab_curl.jpg
+-rw-r--r-- 1 runner runner 425530 Dec  3 17:20 11_book_spread.jpg
