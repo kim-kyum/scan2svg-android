@@ -7,17 +7,19 @@ plugins {
 // 어떤 CPU용으로 만들지: 기본은 태블릿·폰(arm64)과 에뮬레이터(x86_64) 둘 다.
 // 배포용은 -Pabis=arm64-v8a 로 하나만 넣어 APK 크기를 줄인다.
 def abiList = (project.findProperty('abis') ?: 'arm64-v8a,x86_64').toString().split(',').collect { it.trim() }
+// 빌드 번호: -PbuildNumber가 없으면 저장소의 build-number.txt (PC·깃허브 빌드가 같은 번호를 쓰게)
+def buildNum = (project.findProperty('buildNumber') ?: rootProject.file('build-number.txt').text.trim()).toString()
 
 android {
-    namespace 'io.github.kimkyum.scan2svg'
+    namespace 'app.scanote'
     compileSdk 34
 
     defaultConfig {
-        applicationId "io.github.kimkyum.scan2svg"
+        applicationId "app.scanote"
         minSdk 24
         targetSdk 34
-        versionCode((project.findProperty('buildNumber') ?: '1').toString().toInteger())
-        versionName "0.1." + (project.findProperty('buildNumber') ?: '0')
+        versionCode(buildNum.toInteger())
+        versionName "0.1." + buildNum
         ndk { abiFilters.addAll(abiList) }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

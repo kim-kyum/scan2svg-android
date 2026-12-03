@@ -1,4 +1,4 @@
-package io.github.kimkyum.scan2svg
+package app.scanote
 
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment

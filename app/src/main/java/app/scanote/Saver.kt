@@ -1,4 +1,4 @@
-package io.github.kimkyum.scan2svg
+package app.scanote
 
 import android.Manifest
 import android.app.Activity

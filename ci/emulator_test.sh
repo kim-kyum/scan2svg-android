@@ -1,6 +1,6 @@
 #!/bin/bash
 # 에뮬레이터에 앱과 테스트를 깔고, 예시 사진을 실제로 변환해 본 뒤 결과물을 꺼낸다.
-PKG=io.github.kimkyum.scan2svg
+PKG=app.scanote
 mkdir -p ci-out
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

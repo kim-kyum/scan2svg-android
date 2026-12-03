@@ -40,11 +40,16 @@ jobs:
         run: bash ci/fetch_fonts.sh 2>&1 | tee ci-out/fonts.txt
       - name: Fetch math models
         run: bash ci/app_models.sh 2>&1 | tee ci-out/models.txt
+      # 빌드 번호는 build-number.txt(PC 빌드와 같은 번호)를 쓴다.
+      # 깃허브 run 번호(50대)를 쓰면 PC에서 만든 1000번대 위에 덮어 설치가 거부된다.
+      - name: Build number
+        id: num
+        run: echo "n=$(tr -d '[:space:]' < build-number.txt)" >> "$GITHUB_OUTPUT"
       - name: Build APK (arm64)
         id: build
         run: |
           set -o pipefail
-          gradle --no-daemon assembleDebug -Pabis=arm64-v8a -PbuildNumber=${{ github.run_number }} $(cat wheels.txt) 2>&1 | tee build.log
+          gradle --no-daemon assembleDebug -Pabis=arm64-v8a -PbuildNumber=${{ steps.num.outputs.n }} $(cat wheels.txt) 2>&1 | tee build.log
       - name: Collect
         if: always()
         run: |
@@ -55,19 +60,20 @@ jobs:
           grep -n -E "error:|^e: |warning:.*deprecat|FAILED|What went wrong|Could not|ERROR|No matching distribution|Chaquopy|Collecting|Downloading|Successfully" build.log | head -n 200 > ci-out/errors.txt || true
           APK=app/build/outputs/apk/debug/app-debug.apk
           if [ -f "$APK" ]; then
-            cp "$APK" scan2svg.apk
-            ls -l scan2svg.apk > ci-out/apk-info.txt
-            unzip -l scan2svg.apk | sort -k1 -n -r | head -n 40 >> ci-out/apk-info.txt
+            OUT=scanote-${{ steps.num.outputs.n }}.apk
+            cp "$APK" "$OUT"
+            ls -l "$OUT" > ci-out/apk-info.txt
+            unzip -l "$OUT" | sort -k1 -n -r | head -n 40 >> ci-out/apk-info.txt
           fi
           echo "sha=$GITHUB_SHA run=$GITHUB_RUN_NUMBER build=${{ steps.build.outcome }}" > ci-out/status.txt
       - name: Release
         if: steps.build.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: scan2svg 빌드 ${{ github.run_number }}
-          body: 시제품 빌드입니다. scan2svg.apk를 내려받아 설치하세요(arm64 기기용).
-          files: scan2svg.apk
+          tag_name: build-${{ steps.num.outputs.n }}
+          name: Scanote ${{ steps.num.outputs.n }}
+          body: 시제품 빌드입니다. scanote-${{ steps.num.outputs.n }}.apk를 내려받아 설치하세요(arm64 기기용).
+          files: scanote-${{ steps.num.outputs.n }}.apk
           make_latest: true
       - name: Push results branch
         if: always()

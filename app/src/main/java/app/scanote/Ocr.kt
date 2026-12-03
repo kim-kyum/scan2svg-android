@@ -1,4 +1,4 @@
-package io.github.kimkyum.scan2svg
+package app.scanote
 
 import android.graphics.BitmapFactory
 import com.google.android.gms.tasks.Tasks

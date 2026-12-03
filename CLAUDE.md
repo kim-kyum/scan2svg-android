@@ -17,7 +17,7 @@
   - `android_main.py` 앱 진입점: `run_page`(1단계 스캔을 먼저 내고 `bridge.scanReady` → 2단계 재구성), `apply_edits`, `font_families`,
     `export_pdf`, faulthandler로 멈춘 위치를 `cacheDir/scan2svg/py_fault.txt`에 남김
   - `svg2pdf.py`(PDF, 글꼴 넣은 진짜 글자), `math_ocr.py`(Pix2Text MFD/MFR ONNX, ziamath로 다시 그림)
-- `app/src/main/java/io/github/kimkyum/scan2svg/` — 코틀린 UI
+- `app/src/main/java/app/scanote/` — 코틀린 UI (앱 고유 이름 `app.scanote`, 1036부터. 그 전은 `io.github.kimkyum.scan2svg`)
   - `LibraryActivity`(문서함), `DocActivity`(쪽 보기·도구 막대·쪽 띠 아래/왼쪽/오른쪽 붙이기·진행 알림), `PageView`(확대, 모드 VECTOR/SCAN/PHOTO,
     도구 PEN/HL/ERASER/LASSO/SELECT, S펜·손바닥 무시), `Ink`, `Editor`(고르기·고치기 → edits.json → apply_edits), `Saver`(문서/Scan2SVG에 저장),
     `Settings`/`SettingsDialog`, `Pipeline`(Python 다리 + `Engine` 변환 대기열·진행도·두 번 멈춘 쪽 재시도 막기), `App`/`CrashLog`(멈춤 기록), `Ort`, `Ocr`(ML Kit 한국어)
@@ -26,7 +26,7 @@
   (google/fonts·각 글꼴 GitHub·DejaVu zip에서 받아 KS 2350자로 줄이고 굵기별 고정 글꼴로 → `app/src/main/assets/fonts/`, 저장소에는 안 넣음),
   `app_models.sh`/`fetch_models.sh`(수식 모델 → `assets/models/`), `build_lexicon.py`
 - `dev/` — 로컬 시험: `regress.sh`(합성 사진 2장, 정답 비교), `sim_device.sh`(앱 글꼴만·단순 조판으로 기기 흉내), `tests/`, `testdata/`
-- `.github/workflows/` — `build.yml`(arm64 APK → Releases `build-N`, x86_64 에뮬레이터 계기 시험 `PipelineTest.kt` → `ci-test` 가지),
+- `.github/workflows/` — `build.yml`(arm64 APK → Releases `build-N`, N = `build-number.txt`, x86_64 에뮬레이터 계기 시험 `PipelineTest.kt` → `ci-test` 가지),
   `math.yml`. cancel-in-progress라 빌드 중 푸시하면 앞 빌드가 취소된다
 
 ## 빌드 (윈도우 PC)
@@ -44,7 +44,9 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
 ```
 
 - **서명**: `app/scan2svg-prototype.jks`(저장소에 있음)로 debug·release 모두 서명한다. 이 키를 바꾸면 기기의 기존 앱 위에 설치되지 않는다.
-- **versionCode = buildNumber**. GitHub 빌드는 run 번호(지금 기기에는 0.1.14~0.1.18). 로컬 빌드는 항상 그보다 크게: 예 `-PbuildNumber=1000`부터 하나씩 올린다.
+- **versionCode = buildNumber**. 1036부터 PC·GitHub 빌드 모두 저장소의 `build-number.txt`를 쓴다(-PbuildNumber를 주면 그것이 우선).
+  새 판을 만들 때마다 이 파일 숫자를 하나 올려 함께 커밋한다. 그래야 GitHub Releases `build-N`도 기기에 덮어 설치된다.
+  (1035까지 GitHub 빌드는 run 번호(50대)라서 1000번대가 깔린 기기에 "앱이 설치되지 않음"으로 거부됐다)
 - 에뮬레이터용은 `-Pabis=x86_64`, 계기 시험은 `assembleDebugAndroidTest` 후 `adb shell am instrument`.
 - **이 PC(2026-11-30 준비)**: 도구는 모두 `D:\AndroidBuild`(한글 없는 경로)에 있다. Git Bash에서 `source /d/AndroidBuild/env.sh` 하면
   JDK 17·Gradle 8.7·SDK·adb·Python 3.10(`python3` 포함)이 PATH에 잡힌다. Python 3.10은 py 런처에 등록되지 않았으므로
@@ -55,9 +57,9 @@ gradle assembleDebug -Pabis=arm64-v8a -PbuildNumber=<번호> $(cat wheels.txt)
 
 - 태블릿: 개발자 옵션 → 무선 디버깅(또는 USB 디버깅). `adb pair`/`adb connect`.
 - 설치: `adb install -r app-debug.apk` (실패하면 `INSTALL_FAILED_...` 원인이 나온다). **`adb uninstall` 금지** — 문서함·필기가 앱 안에 있어 지워진다.
-  꼭 지워야 하면 먼저 백업: 앱이 debuggable이라 `adb exec-out run-as io.github.kimkyum.scan2svg tar cf - files > backup.tar`
+  꼭 지워야 하면 먼저 백업: 앱이 debuggable이라 `adb exec-out run-as app.scanote tar cf - files > backup.tar`
 - 로그: `adb logcat -s scan2svg:* AndroidRuntime:E DEBUG:* libc:*` (태그 `Pipeline.TAG`=scan2svg), 네이티브 멈춤은 `adb logcat -b crash`
-- 쪽 결과 꺼내기: `adb exec-out run-as io.github.kimkyum.scan2svg tar cf - files/docs/<문서id>/<쪽id> > page.tar`
+- 쪽 결과 꺼내기: `adb exec-out run-as app.scanote tar cf - files/docs/<문서id>/<쪽id> > page.tar`
   (result.svg, result_report.json, elements.json, edits.json, result_scan.jpg, page.pdf, ink.json)
 
 ## 로컬 파이썬 시험
